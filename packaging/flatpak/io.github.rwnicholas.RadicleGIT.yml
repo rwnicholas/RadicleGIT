@@ -49,8 +49,8 @@ modules:
         only-arches:
           - x86_64
         url: https://github.com/rwnicholas/RadicleGIT/releases/download/v1.0.0/radiclegit-v1.0.0.tar.gz
-        sha256: REPLACE_AFTER_V1_0_0_RELEASE_SHA256
-        size: 1
+        sha256: fff6dbda72db6ade6abfe0f07d6ae6f4426585398b9ac7836cb420738d90dced
+        size: 84387
       - type: extra-data
         filename: radiclegit.tar.gz
         only-arches:
