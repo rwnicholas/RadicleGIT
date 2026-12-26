@@ -84,6 +84,7 @@ RG.views.settings = (function () {
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn btn-primary btn-sm" id="btn-save-git-identity">Save Git Identity</button>
           ${activeRepo ? `<button class="btn btn-sm" id="btn-apply-repo-git-identity" title="Also write user.name & user.email into ${RG.esc(activeRepo.name)}/.git/config for terminal git">Write to ${RG.esc(activeRepo.name)} .git/config</button>` : ""}
+          <span class="muted" style="font-size:11.5px">Stored in RadicleGIT's own <code>state.json</code>; never modifies your global <code>~/.gitconfig</code>.</span>
         </div>
       </div>
 
