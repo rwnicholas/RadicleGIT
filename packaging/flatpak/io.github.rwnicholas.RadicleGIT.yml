@@ -48,16 +48,16 @@ modules:
         filename: radiclegit.tar.gz
         only-arches:
           - x86_64
-        url: https://github.com/rwnicholas/RadicleGIT/releases/download/v1.0.1/radiclegit-v1.0.1.tar.gz
-        sha256: 9efe0bc4c398e93e2724fe99145388e71d19abfabebc32a751ab2b97955e266f
-        size: 87123
+        url: https://github.com/rwnicholas/RadicleGIT/releases/download/v1.0.2/radiclegit-v1.0.2.tar.gz
+        sha256: 5115723c69e3408b956415b7225c4efd7ce6dc995e288ec33d0f38eb997e3ef0
+        size: 87393
       - type: extra-data
         filename: radiclegit.tar.gz
         only-arches:
           - aarch64
-        url: https://github.com/rwnicholas/RadicleGIT/releases/download/v1.0.1/radiclegit-v1.0.1.tar.gz
-        sha256: 9efe0bc4c398e93e2724fe99145388e71d19abfabebc32a751ab2b97955e266f
-        size: 87123
+        url: https://github.com/rwnicholas/RadicleGIT/releases/download/v1.0.2/radiclegit-v1.0.2.tar.gz
+        sha256: 5115723c69e3408b956415b7225c4efd7ce6dc995e288ec33d0f38eb997e3ef0
+        size: 87393
       - type: extra-data
         filename: radicle.tar.xz
         only-arches:
