@@ -7,4 +7,4 @@ set -eu
 export PATH="/app/extra/radicle/bin:${PATH:-/usr/bin:/bin}"
 export PYTHONPATH="/app/extra/radiclegit${PYTHONPATH:+:$PYTHONPATH}"
 
-exec python3 -m radiclegit_app "$@"
+exec python3 -m radiclegit_app.main "$@"
