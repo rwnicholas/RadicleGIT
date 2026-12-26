@@ -40,7 +40,13 @@ jobs:
           PY
 
       - name: Run full test suite (Git, Radicle CLI, HTTP/SSE API, WebKitGTK UI)
+        env:
+          GDK_BACKEND: x11
+          GTK_A11Y: none
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
         run: |
           xvfb-run -a -s "-screen 0 1360x860x24" \
-            env GDK_BACKEND=x11 python3 -W ignore::DeprecationWarning -W ignore::ResourceWarning \
+            python3 -W ignore::DeprecationWarning -W ignore::ResourceWarning \
             -m unittest discover -s tests -v
