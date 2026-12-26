@@ -1,0 +1,94 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Test & Package Linux Tarball
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Determine Version
+        id: ver
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Compile-check Python sources
+        run: python3 -m py_compile radiclegit_app/*.py tests/test_backend.py
+
+      - name: Run Git backend unit tests
+        run: python3 -m unittest tests.test_backend.TestGitService -v
+
+      - name: Build deterministic Linux release tarball
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir -p "dist/radiclegit-${VERSION}"
+          cp -r radiclegit radiclegit_app pyproject.toml README.md LICENSE "dist/radiclegit-${VERSION}/"
+          chmod +x "dist/radiclegit-${VERSION}/radiclegit"
+          find "dist/radiclegit-${VERSION}" -name '__pycache__' -exec rm -rf {} +
+          tar --sort=name --owner=0 --group=0 --numeric-owner \
+            -czf "dist/radiclegit-${TAG}.tar.gz" -C dist "radiclegit-${VERSION}"
+          (cd dist && sha256sum "radiclegit-${TAG}.tar.gz" > "radiclegit-${TAG}.tar.gz.sha256")
+          ls -lh dist/
+
+      - name: Upload release tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: radiclegit-release-assets
+          path: |
+            dist/radiclegit-*.tar.gz
+            dist/radiclegit-*.tar.gz.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-24.04
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: radiclegit-release-assets
+          path: release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: RadicleGIT ${{ needs.package.outputs.tag }}
+          draft: false
+          generate_release_notes: true
+          files: release-assets/*
+
+  flatpark:
+    name: Notify FlatPark
+    runs-on: ubuntu-24.04
+    needs: [package, release]
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'rwnicholas/RadicleGIT'
+    continue-on-error: true
+    steps:
+      - name: Notify FlatPark of new release
+        uses: flatpark/publish-action@v1
+        with:
+          app-id: io.github.rwnicholas.RadicleGIT
+          tag: ${{ needs.package.outputs.tag }}

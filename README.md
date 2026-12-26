@@ -1,12 +1,25 @@
 # RadicleGIT
 
-A **GitHub Desktop-style** native Linux desktop application with **100% Git + Radicle CLI (`rad 1.10.x`) feature parity** — no Radicle CLI command left behind.
+A **GitHub Desktop-style** native Linux desktop application with **100% Git + Radicle CLI (`rad 1.10+`) feature parity** — no Radicle CLI command left behind.
 
 Built with **Python 3 + GTK4 + Libadwaita + WebKitGTK 6.0** (zero build step, native file dialogs, optional `--web` browser mode).
 
+![RadicleGIT Changes Workspace](docs/screenshot.png)
+
 ---
 
-## Quick Start
+## Install via FlatPark (Flatpak)
+
+Once published on [FlatPark](https://flatpark.org/apps/io.github.rwnicholas.RadicleGIT/):
+
+```bash
+flatpak remote-add --if-not-exists --user flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak install --user flatpark io.github.rwnicholas.RadicleGIT
+```
+
+---
+
+## Quick Start (From Source)
 
 ```bash
 # Launch native desktop app

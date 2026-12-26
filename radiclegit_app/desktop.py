@@ -110,7 +110,7 @@ def run_desktop_window(url: str, on_ready_picker_setter) -> int:
     class RadicleGITApp(Adw.Application):
         def __init__(self) -> None:
             super().__init__(
-                application_id="dev.radiclegit.Desktop",
+                application_id="io.github.rwnicholas.RadicleGIT",
                 flags=Gio.ApplicationFlags.NON_UNIQUE,
             )
             self.win: Optional[RadicleGITWindow] = None
