@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "radiclegit"
+version = "1.0.0"
+description = "GitHub Desktop-style native desktop client with full Git and Radicle CLI parity"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.scripts]
+radiclegit = "radiclegit_app.main:main"
