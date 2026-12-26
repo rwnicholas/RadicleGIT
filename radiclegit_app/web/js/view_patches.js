@@ -585,13 +585,16 @@ RG.views.patches = (function () {
         ${reviews.map((rv) => {
           const verdict = rv.verdict || "comment";
           const vBadge = verdict === "accept" ? "badge-open" : verdict === "reject" ? "badge-danger" : "badge-muted";
+          const rvSummary = Array.isArray(rv.summary)
+            ? (rv.summary.length ? (rv.summary[rv.summary.length - 1].body || "") : "")
+            : (rv.summary || "");
           const rvComments = (rv.comments && rv.comments.comments) ? Object.entries(rv.comments.comments).filter(([, c]) => c) : [];
           return `<div class="thread-card">
             <div class="thread-header">
               <div><span class="badge ${vBadge}">${RG.esc(String(verdict).toUpperCase())}</span> <strong>${RG.esc(RG.shortId((rv.author && rv.author.id) || rv.author, 18))}</strong></div>
               <span class="muted">${RG.fmtTime(rv.timestamp)}</span>
             </div>
-            <div class="thread-body">${RG.esc(rv.summary || "(No review summary)")}</div>
+            <div class="thread-body">${RG.esc(rvSummary || "(No review summary)")}</div>
             ${rvComments.length ? `<div class="thread-footer" style="flex-direction:column;align-items:stretch">
               ${rvComments.map(([rcid, rc]) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0">
                 <div><span class="mono muted">${RG.esc(rcid.slice(0, 7))}</span> ${RG.esc((rc.edits && rc.edits.length ? rc.edits[rc.edits.length - 1].body : rc.body) || "")}</div>

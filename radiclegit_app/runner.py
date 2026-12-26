@@ -32,11 +32,12 @@ class CommandResult:
 class CommandRunner:
     """Executes `git` and `rad` CLI commands and records an auditable activity log."""
 
-    def __init__(self, max_history: int = 300) -> None:
+    def __init__(self, max_history: int = 300, base_env: Optional[Dict[str, str]] = None) -> None:
         self._lock = threading.Lock()
         self._seq = 0
         self._history: Deque[Dict[str, Any]] = collections.deque(maxlen=max_history)
         self._listeners: List[Callable[[Dict[str, Any]], None]] = []
+        self._base_env: Dict[str, str] = dict(base_env or {})
 
     def subscribe(self, cb: Callable[[Dict[str, Any]], None]) -> Callable[[], None]:
         with self._lock:
@@ -85,6 +86,8 @@ class CommandRunner:
     ) -> CommandResult:
         cmd_id = self._next_id()
         env = os.environ.copy()
+        if self._base_env:
+            env.update(self._base_env)
         env.setdefault("LC_ALL", "C.UTF-8")
         env["NO_COLOR"] = "1"
         env["CLICOLOR"] = "0"

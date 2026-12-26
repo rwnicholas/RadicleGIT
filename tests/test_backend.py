@@ -177,6 +177,8 @@ class TestRadServiceAndServer(unittest.TestCase):
             self.assertGreater(len(txt), 100, f"Asset too small: {asset}")
 
     def test_live_rad_read_endpoints(self) -> None:
+        if not (Path.home() / ".radicle" / "keys").exists():
+            self.skipTest("No host ~/.radicle profile configured")
         boot = self._get_json("/api/bootstrap")
         self.assertTrue(boot["ok"])
         self.assertIn("rad_version", boot)

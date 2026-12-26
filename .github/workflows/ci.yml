@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  test:
+    name: Backend, Radicle CLI, API & UI Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install GTK4, WebKitGTK 6.0, Xwayland, and Radicle CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-webkit-6.0 \
+            gir1.2-javascriptcore-6.0 xwayland xvfb curl xz-utils
+          RAD_VER="$(curl -fsSL https://files.radicle.xyz/releases/latest/radicle.json | jq -r '.version')"
+          curl -fsSL "https://files.radicle.xyz/releases/${RAD_VER}/radicle-${RAD_VER}-x86_64-unknown-linux-musl.tar.xz" \
+            | sudo tar -xJf - --strip-components=2 -C /usr/local/bin --wildcards '*/bin/*'
+          rad --version
+
+      - name: Compile-check Python and JavaScript modules
+        run: |
+          python3 -m py_compile radiclegit_app/*.py tests/*.py
+          python3 - <<'PY'
+          import glob, gi
+          gi.require_version("JavaScriptCore", "6.0")
+          from gi.repository import JavaScriptCore
+          ctx = JavaScriptCore.Context()
+          for path in sorted(glob.glob("radiclegit_app/web/js/*.js")):
+              code = open(path, encoding="utf-8").read()
+              status, exc = ctx.check_syntax(code, len(code.encode("utf-8")), JavaScriptCore.CheckSyntaxMode.SCRIPT, path, 1)
+              assert int(status) == 0, f"{path}: {exc.get_message() if exc else status}"
+              print("JS_OK:", path)
+          PY
+
+      - name: Run full test suite (Git, Radicle CLI, HTTP/SSE API, WebKitGTK UI)
+        run: |
+          xvfb-run -a -s "-screen 0 1360x860x24" \
+            env GDK_BACKEND=x11 python3 -W ignore::DeprecationWarning -W ignore::ResourceWarning \
+            -m unittest discover -s tests -v

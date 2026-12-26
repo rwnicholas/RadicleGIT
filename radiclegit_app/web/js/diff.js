@@ -5,7 +5,7 @@ window.RG = window.RG || {};
 RG.diff = (function () {
   function parse(diffText) {
     if (!diffText || !diffText.trim()) return [];
-    const lines = diffText.split("\n");
+    const lines = diffText.replace(/\r?\n$/, "").split(/\r?\n/);
     const files = [];
     let currentFile = null;
     let currentHunk = null;

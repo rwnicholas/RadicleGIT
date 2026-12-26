@@ -847,7 +847,9 @@ class GitService:
         sync: Optional[bool] = None,
     ) -> CommandResult:
         """Open a new Radicle patch or push a new revision to an existing patch via git-remote-rad."""
-        refspec = f"{source_ref}:refs/patches/{patch_id}" if patch_id else f"{source_ref}:refs/patches"
+        # Updating an existing patch targets refs/heads/patches/<patch_id> (per git-remote-rad);
+        # opening a new patch targets refs/patches.
+        refspec = f"{source_ref}:refs/heads/patches/{patch_id}" if patch_id else f"{source_ref}:refs/patches"
         opts: List[str] = []
         if title.strip():
             opts.append(f"patch.message={title.strip()}")
@@ -864,7 +866,13 @@ class GitService:
             opts.append("sync")
         elif sync is False:
             opts.append("no-sync")
-        return self.push(path, remote=remote, refspec=refspec, push_options=opts)
+        return self.push(
+            path,
+            remote=remote,
+            refspec=refspec,
+            force_with_lease=bool(patch_id),
+            push_options=opts,
+        )
 
     # ── Init & Clone ─────────────────────────────────────────────────────
 

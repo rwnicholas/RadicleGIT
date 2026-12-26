@@ -179,6 +179,8 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
         env = os.environ.copy()
+        if getattr(self.ctx.runner, "_base_env", None):
+            env.update(self.ctx.runner._base_env)
         env["NO_COLOR"] = "1"
         proc: Optional[subprocess.Popen[str]] = None
         try:

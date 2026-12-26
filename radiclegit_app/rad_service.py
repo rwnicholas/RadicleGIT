@@ -443,6 +443,8 @@ class RadService:
             wid = f"watch-{self._watch_seq}"
 
         env = os.environ.copy()
+        if getattr(self.runner, "_base_env", None):
+            env.update(self.runner._base_env)
         env["NO_COLOR"] = "1"
         proc = subprocess.Popen(
             args,
@@ -640,14 +642,15 @@ class RadService:
             args.append("--announce")
         elif announce is False:
             args.append("--no-announce")
-        if rid and rid.strip():
+        # `rad patch checkout` and `rad patch set` require operating on cwd and reject `--repo <RID>`.
+        if rid and rid.strip() and action not in ("checkout", "set"):
             args.extend(["--repo", rid.strip()])
 
         pid = (payload.get("patch_id") or "").strip()
         rev = (payload.get("revision_id") or "").strip()
 
         if action == "checkout":
-            args.append("checkout")
+            args.extend(["checkout", pid])
             if rev:
                 args.extend(["--revision", rev])
             if payload.get("name"):
@@ -656,9 +659,8 @@ class RadService:
                 args.extend(["--remote", payload["remote"].strip()])
             if payload.get("force"):
                 args.append("--force")
-            args.append(pid)
         elif action == "update":
-            args.append("update")
+            args.extend(["update", pid])
             if payload.get("base"):
                 args.extend(["--base", payload["base"].strip()])
             msg = (payload.get("message") or "").strip()
@@ -666,9 +668,8 @@ class RadService:
                 args.extend(["--message", msg])
             else:
                 args.append("--no-message")
-            args.append(pid)
         elif action == "review":
-            args.append("review")
+            args.extend(["review", pid])
             if rev:
                 args.extend(["--revision", rev])
             verdict = payload.get("verdict")
@@ -681,9 +682,8 @@ class RadService:
                 args.extend(["--message", msg])
             else:
                 args.append("--no-message")
-            args.append(pid)
         elif action == "comment":
-            args.append("comment")
+            args.extend(["comment", rev or pid])
             comment_id = (payload.get("comment_id") or "").strip()
             sub = payload.get("mode", "create")  # create | reply | edit | react | redact
             if sub == "edit":
@@ -698,51 +698,45 @@ class RadService:
                 if payload.get("reply_to"):
                     args.extend(["--reply-to", payload["reply_to"].strip()])
                 args.extend(["--message", payload.get("message", "")])
-            args.append(rev or pid)
         elif action == "resolve":
             args.extend([
                 "resolve",
+                pid,
                 "--review", payload["review_id"].strip(),
                 "--comment", payload["comment_id"].strip(),
             ])
             if payload.get("unresolve"):
                 args.append("--unresolve")
-            args.append(pid)
         elif action == "react":
-            args.extend(["react", "--emoji", payload.get("emoji", "👍")])
+            args.extend(["react", rev or pid, "--emoji", payload.get("emoji", "👍")])
             if payload.get("undo"):
                 args.append("--undo")
-            args.append(rev or pid)
         elif action == "label":
-            args.append("label")
+            args.extend(["label", pid])
             for lb in payload.get("add") or []:
                 if lb.strip():
                     args.extend(["--add", lb.strip()])
             for lb in payload.get("delete") or []:
                 if lb.strip():
                     args.extend(["--delete", lb.strip()])
-            args.append(pid)
         elif action == "assign":
-            args.append("assign")
+            args.extend(["assign", pid])
             for a in payload.get("add") or []:
                 if a.strip():
                     args.extend(["--add", a.strip()])
             for a in payload.get("delete") or []:
                 if a.strip():
                     args.extend(["--delete", a.strip()])
-            args.append(pid)
         elif action == "ready":
-            args.append("ready")
+            args.extend(["ready", pid])
             if payload.get("undo"):
                 args.append("--undo")
-            args.append(pid)
         elif action == "archive":
-            args.append("archive")
+            args.extend(["archive", pid])
             if payload.get("undo"):
                 args.append("--undo")
-            args.append(pid)
         elif action == "edit":
-            args.append("edit")
+            args.extend(["edit", pid])
             if rev:
                 args.extend(["--revision", rev])
             msg = (payload.get("message") or "").strip()
@@ -753,16 +747,14 @@ class RadService:
                 args.extend(["--message", msg])
             elif not title:
                 args.append("--no-message")
-            args.append(pid)
         elif action == "redact":
             args.extend(["redact", rev or pid])
         elif action == "delete":
             args.extend(["delete", pid])
         elif action == "set":
-            args.append("set")
+            args.extend(["set", pid])
             if payload.get("remote"):
                 args.extend(["--remote", payload["remote"].strip()])
-            args.append(pid)
         elif action == "cache":
             args.append("cache")
             if payload.get("storage"):
@@ -898,46 +890,41 @@ class RadService:
                 if a.strip():
                     args.extend(["--assignees", a.strip()])
         elif action == "comment":
-            args.extend(["comment", "--message", payload.get("message", "")])
+            args.extend(["comment", iid, "--message", payload.get("message", "")])
             if payload.get("reply_to"):
                 args.extend(["--reply-to", payload["reply_to"].strip()])
             if payload.get("edit"):
                 args.extend(["--edit", payload["edit"].strip()])
-            args.append(iid)
         elif action == "state":
             st = payload.get("state", "open")
             flag = {"open": "--open", "closed": "--closed", "solved": "--solved"}.get(st, "--open")
-            args.extend(["state", flag, iid])
+            args.extend(["state", iid, flag])
         elif action == "label":
-            args.append("label")
+            args.extend(["label", iid])
             for lb in payload.get("add") or []:
                 if lb.strip():
                     args.extend(["--add", lb.strip()])
             for lb in payload.get("delete") or []:
                 if lb.strip():
                     args.extend(["--delete", lb.strip()])
-            args.append(iid)
         elif action == "assign":
-            args.append("assign")
+            args.extend(["assign", iid])
             for a in payload.get("add") or []:
                 if a.strip():
                     args.extend(["--add", a.strip()])
             for a in payload.get("delete") or []:
                 if a.strip():
                     args.extend(["--delete", a.strip()])
-            args.append(iid)
         elif action == "edit":
-            args.append("edit")
+            args.extend(["edit", iid])
             if payload.get("title") is not None:
                 args.extend(["--title", payload["title"]])
             if payload.get("description") is not None:
                 args.extend(["--description", payload["description"]])
-            args.append(iid)
         elif action == "react":
-            args.extend(["react", "--emoji", payload.get("emoji", "👍")])
-            if payload.get("to"):
-                args.extend(["--to", payload["to"].strip()])
-            args.append(iid)
+            # Always pass --to (defaulting to the root issue ID) so rad issue react never blocks on a TUI prompt.
+            target_comment = (payload.get("to") or iid).strip()
+            args.extend(["react", iid, "--emoji", payload.get("emoji", "👍"), "--to", target_comment])
         elif action == "delete":
             args.extend(["delete", iid])
         elif action == "cache":

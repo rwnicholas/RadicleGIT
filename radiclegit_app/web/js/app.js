@@ -211,15 +211,22 @@ RG.app = (function () {
 
   async function renderActiveTab() {
     const ws = document.getElementById("workspace");
+    // Give each tab render its own isolated slot so an earlier slow async render
+    // can never overwrite the DOM after the user switches tabs.
+    const slot = document.createElement("div");
+    slot.style.cssText = "display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden;";
+    ws.innerHTML = "";
+    ws.appendChild(slot);
+
     const tab = RG.state.activeTab;
-    if (tab === "changes") await RG.views.git.renderChanges(ws);
-    else if (tab === "history") await RG.views.git.renderHistory(ws);
-    else if (tab === "branches") await RG.views.git.renderBranches(ws);
-    else if (tab === "patches") await RG.views.patches.render(ws);
-    else if (tab === "issues") await RG.views.issues.render(ws);
-    else if (tab === "identity") await RG.views.identity.render(ws);
-    else if (tab === "network") await RG.views.network.render(ws);
-    else if (tab === "settings") await RG.views.settings.render(ws);
+    if (tab === "changes") await RG.views.git.renderChanges(slot);
+    else if (tab === "history") await RG.views.git.renderHistory(slot);
+    else if (tab === "branches") await RG.views.git.renderBranches(slot);
+    else if (tab === "patches") await RG.views.patches.render(slot);
+    else if (tab === "issues") await RG.views.issues.render(slot);
+    else if (tab === "identity") await RG.views.identity.render(slot);
+    else if (tab === "network") await RG.views.network.render(slot);
+    else if (tab === "settings") await RG.views.settings.render(slot);
   }
 
   // ── Topbar Popover 1: Repository Switcher ──────────────────────────────

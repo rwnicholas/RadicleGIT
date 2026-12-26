@@ -32,10 +32,10 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Compile-check Python sources
-        run: python3 -m py_compile radiclegit_app/*.py tests/test_backend.py
+        run: python3 -m py_compile radiclegit_app/*.py tests/*.py
 
-      - name: Run Git backend unit tests
-        run: python3 -m unittest tests.test_backend.TestGitService -v
+      - name: Run Git & API unit/integration tests
+        run: python3 -m unittest tests.test_git_service tests.test_api_server -v
 
       - name: Build deterministic Linux release tarball
         env:
