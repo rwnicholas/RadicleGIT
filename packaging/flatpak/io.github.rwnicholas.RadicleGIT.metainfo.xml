@@ -71,6 +71,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.1" date="2026-12-26">
+      <description>
+        <p>Added dedicated separate/anonymous Git commit identity settings (for all repositories or Radicle repositories only) with live committer preview in the Changes view.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-26">
       <description>
         <p>Initial release with GitHub Desktop-style Git workflow and complete Radicle CLI integration.</p>

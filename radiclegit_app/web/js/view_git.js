@@ -47,6 +47,7 @@ RG.views.git = (function () {
     const stashes = stashesRes.stashes || [];
     const op = RG.state.activeRepo && RG.state.activeRepo.operation;
     const lastCommit = RG.state.activeRepo && RG.state.activeRepo.last_commit;
+    const gitIdent = (RG.state.activeRepo && RG.state.activeRepo.git_identity) || {};
 
     // Update badge
     const navBadge = document.getElementById("nav-changes-badge");
@@ -97,6 +98,13 @@ RG.views.git = (function () {
           </div>
 
           <div class="commit-box">
+            <button type="button" id="btn-commit-identity" title="Click to configure separate/anonymous Git identity in Settings" style="display:flex;align-items:center;gap:6px;background:var(--bg-surface);border:1px solid var(--border);border-radius:5px;padding:4px 8px;cursor:pointer;color:var(--text-secondary);font-size:11px;text-align:left;width:100%">
+              <span class="badge ${gitIdent.source === "radiclegit" ? "badge-rad" : "badge-muted"}">${gitIdent.source === "radiclegit" ? "RAD ID" : "GIT"}</span>
+              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                ${RG.esc(gitIdent.name || "(no name)")} &lt;${RG.esc(gitIdent.email || "no email")}&gt;
+              </span>
+              <span class="muted">⚙</span>
+            </button>
             <input class="input" id="commit-summary" placeholder="Summary (required)" />
             <textarea class="textarea" id="commit-desc" placeholder="Description (optional)" style="min-height:58px"></textarea>
             <div class="commit-options">
@@ -227,6 +235,7 @@ RG.views.git = (function () {
 
     // Stash modal
     container.querySelector("#btn-stash-menu").onclick = () => openStashModal(repoPath, stashes, () => renderChanges(container));
+    container.querySelector("#btn-commit-identity").onclick = () => RG.app.switchTab("settings");
 
     // Commit
     container.querySelector("#btn-do-commit").onclick = async () => {

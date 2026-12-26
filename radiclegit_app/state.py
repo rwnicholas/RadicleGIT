@@ -17,6 +17,9 @@ DEFAULT_STATE: Dict[str, Any] = {
     "external_editor": "",
     "external_terminal": "",
     "announce_default": True,
+    "git_identity_mode": "system",  # "system" | "custom_all" | "custom_radicle"
+    "git_user_name": "",
+    "git_user_email": "",
 }
 
 
@@ -74,6 +77,9 @@ class AppState:
             "external_terminal",
             "announce_default",
             "active_repo",
+            "git_identity_mode",
+            "git_user_name",
+            "git_user_email",
         }
         with self._lock:
             for k, v in updates.items():

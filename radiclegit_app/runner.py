@@ -163,6 +163,7 @@ class CommandRunner:
         args: List[str],
         cwd: Optional[str] = None,
         stdin_text: Optional[str] = None,
+        env_extra: Optional[Dict[str, str]] = None,
         timeout: Optional[float] = 60.0,
         record: bool = False,
     ) -> CommandResult:
@@ -170,6 +171,7 @@ class CommandRunner:
             ["git", *args],
             cwd=cwd,
             stdin_text=stdin_text,
+            env_extra=env_extra,
             timeout=timeout,
             record=record,
         )

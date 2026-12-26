@@ -49,7 +49,7 @@ def repl_block(m):
     return block
 
 updated = re.sub(
-    r'- type: extra-data\n\s+filename: radiclegit\.tar\.gz\n(?:\s+.*\n){4,6}',
+    r'- type: extra-data\n\s+filename: radiclegit\.tar\.gz\n(?:\s+.*\n){4,6}?(?=\s+- type:|\s+# END)',
     repl_block,
     text,
 )

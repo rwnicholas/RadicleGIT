@@ -32,13 +32,61 @@ RG.views.settings = (function () {
   }
 
   async function renderProfile(body) {
-    const [selfInfo, ver, pathInfo] = await Promise.all([
+    const [selfInfo, ver, pathInfo, gitIdentRes] = await Promise.all([
       RG.apiGet("/api/rad/self"),
       RG.apiGet("/api/rad/version"),
       RG.apiGet("/api/rad/path"),
+      RG.apiGet("/api/git/identity", { path: RG.repoPath() }),
     ]);
 
+    const appState = (RG.state.bootstrap && RG.state.bootstrap.state) || {};
+    const gi = (gitIdentRes && gitIdentRes.identity) || {};
+    const giMode = appState.git_identity_mode || gi.mode || "system";
+    const giName = appState.git_user_name || gi.configured_name || "";
+    const giEmail = appState.git_user_email || gi.configured_email || "";
+    const activeRepo = RG.state.activeRepo;
+
     body.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Git Commit Identity (Separate / Anonymous)</h3>
+          <span class="badge ${gi.source === "radiclegit" ? "badge-rad" : "badge-muted"}">
+            Active: ${RG.esc(gi.name || "(unset)")} &lt;${RG.esc(gi.email || "unset")}&gt; (${RG.esc(gi.source || "unset")})
+          </span>
+        </div>
+        <p class="muted" style="margin-top:0">
+          Keep commits made inside RadicleGIT separate from your global <code>~/.gitconfig</code> (e.g., GitHub name/email). When enabled, RadicleGIT stamps every commit, merge, rebase, cherry-pick, revert, stash, and annotated tag with this dedicated author and committer identity.
+        </p>
+        <div class="form-group">
+          <label class="form-label">Identity Scope</label>
+          <select class="select" id="gi-mode">
+            <option value="system" ${giMode === "system" ? "selected" : ""}>Use system / repository git config (~/.gitconfig)</option>
+            <option value="custom_all" ${giMode === "custom_all" ? "selected" : ""}>Use RadicleGIT dedicated identity for ALL repositories</option>
+            <option value="custom_radicle" ${giMode === "custom_radicle" ? "selected" : ""}>Use RadicleGIT dedicated identity for Radicle repositories only</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Git Alias / Author Name</label>
+            <div class="input-group">
+              <input class="input" id="gi-name" value="${RG.esc(giName)}" placeholder="${RG.esc(selfInfo.alias || "e.g. anon-dev")}" />
+              <button class="btn btn-sm" type="button" id="gi-fill-alias" title="Fill with your Radicle node alias">Use Radicle Alias</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Git Author Email</label>
+            <div class="input-group">
+              <input class="input mono" id="gi-email" value="${RG.esc(giEmail)}" placeholder="${RG.esc((selfInfo.alias || "anon") + "@users.noreply.radicle.local")}" />
+              <button class="btn btn-sm" type="button" id="gi-gen-email" title="Generate a pseudonymous noreply email from your Radicle alias/NID">Anonymous Email</button>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-primary btn-sm" id="btn-save-git-identity">Save Git Identity</button>
+          ${activeRepo ? `<button class="btn btn-sm" id="btn-apply-repo-git-identity" title="Also write user.name & user.email into ${RG.esc(activeRepo.name)}/.git/config for terminal git">Write to ${RG.esc(activeRepo.name)} .git/config</button>` : ""}
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-header">
           <h3 class="card-title">Local Radicle Identity (<code>rad self</code>)</h3>
@@ -66,16 +114,68 @@ RG.views.settings = (function () {
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">External Editor Command (blank = auto-detect)</label>
-            <input class="input mono" id="pref-ed" value="${RG.esc((RG.state.bootstrap && RG.state.bootstrap.state.external_editor) || "")}" placeholder="code / zed / codium" />
+            <input class="input mono" id="pref-ed" value="${RG.esc(appState.external_editor || "")}" placeholder="code / zed / codium" />
           </div>
           <div class="form-group">
             <label class="form-label">External Terminal Command (blank = auto-detect)</label>
-            <input class="input mono" id="pref-term" value="${RG.esc((RG.state.bootstrap && RG.state.bootstrap.state.external_terminal) || "")}" placeholder="kitty / alacritty / konsole" />
+            <input class="input mono" id="pref-term" value="${RG.esc(appState.external_terminal || "")}" placeholder="kitty / alacritty / konsole" />
           </div>
         </div>
         <button class="btn btn-primary btn-sm" id="btn-save-prefs">Save Preferences</button>
       </div>
     `;
+
+    body.querySelector("#gi-fill-alias").onclick = () => {
+      const alias = (selfInfo.alias || "").trim() || "radicle-user";
+      body.querySelector("#gi-name").value = alias;
+      if (body.querySelector("#gi-mode").value === "system") {
+        body.querySelector("#gi-mode").value = "custom_radicle";
+      }
+    };
+    body.querySelector("#gi-gen-email").onclick = () => {
+      const rawAlias = (body.querySelector("#gi-name").value.trim() || selfInfo.alias || "anon")
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "anon";
+      const nidTag = (selfInfo.nid || "").slice(-8).toLowerCase();
+      body.querySelector("#gi-email").value = nidTag
+        ? `${rawAlias}+${nidTag}@users.noreply.radicle.local`
+        : `${rawAlias}@users.noreply.radicle.local`;
+      if (body.querySelector("#gi-mode").value === "system") {
+        body.querySelector("#gi-mode").value = "custom_radicle";
+      }
+    };
+    body.querySelector("#btn-save-git-identity").onclick = async () => {
+      const mode = body.querySelector("#gi-mode").value;
+      const name = body.querySelector("#gi-name").value.trim();
+      const email = body.querySelector("#gi-email").value.trim();
+      if (mode !== "system" && (!name || !email)) {
+        return RG.toast("Enter both a Git alias/name and email when dedicated identity is enabled", "err");
+      }
+      const r = await RG.apiPost("/api/preferences", {
+        git_identity_mode: mode,
+        git_user_name: name,
+        git_user_email: email,
+      });
+      if (r.ok) {
+        RG.toast(mode === "system" ? "Switched back to system git identity" : `Saved dedicated Git identity: ${name} <${email}>`, "ok");
+        await RG.app.refreshHeaderOnly();
+        renderProfile(body);
+      }
+    };
+    const applyRepoBtn = body.querySelector("#btn-apply-repo-git-identity");
+    if (applyRepoBtn && activeRepo) {
+      applyRepoBtn.onclick = async () => {
+        const name = body.querySelector("#gi-name").value.trim();
+        const email = body.querySelector("#gi-email").value.trim();
+        if (!name || !email) return RG.toast("Enter both a Git name and email first", "err");
+        const r = await RG.apiPost("/api/git/identity/apply-local", { path: activeRepo.path, name, email });
+        if (RG.handleCmdResult(r, `Wrote identity to ${activeRepo.name}/.git/config`)) {
+          await RG.app.refreshHeaderOnly();
+          renderProfile(body);
+        }
+      };
+    }
 
     body.querySelector("#cp-did").onclick = () => RG.copyText(selfInfo.did || "", "Copied DID");
     body.querySelector("#cp-nid").onclick = () => RG.copyText(selfInfo.nid || "", "Copied NID");

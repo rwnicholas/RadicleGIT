@@ -20,8 +20,9 @@ class TestGitService(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / "demo-repo"
+        self.state = AppState(config_path=Path(self.tmp.name) / "state.json")
         self.runner = CommandRunner()
-        self.git = GitService(self.runner)
+        self.git = GitService(self.runner, state=self.state)
         res = self.git.init_repo(str(self.repo), default_branch="main")
         self.assertTrue(res.ok, res.stderr)
         self.runner.git(["config", "user.name", "Test User"], cwd=str(self.repo))
@@ -97,6 +98,40 @@ class TestGitService(unittest.TestCase):
         self.assertFalse(f2.exists())
         self.assertFalse(f3.exists())
         self.assertEqual(f1.read_text(encoding="utf-8"), "line 1\nline 2\nline 3\n")
+
+    def test_dedicated_anonymous_git_identity(self) -> None:
+        f = self.repo / "anon.txt"
+        f.write_text("v1\n", encoding="utf-8")
+        self.assertTrue(self.git.stage_files(str(self.repo), ["anon.txt"]).ok)
+
+        # Enable dedicated identity for all repos
+        self.state.update_preferences({
+            "git_identity_mode": "custom_all",
+            "git_user_name": "rwcochbleidd",
+            "git_user_email": "rwcochbleidd@users.noreply.radicle.local",
+        })
+        eff = self.git.get_effective_identity(str(self.repo))
+        self.assertEqual(eff["source"], "radiclegit")
+        self.assertEqual(eff["name"], "rwcochbleidd")
+        self.assertEqual(eff["email"], "rwcochbleidd@users.noreply.radicle.local")
+
+        self.assertTrue(self.git.commit(str(self.repo), "Anonymous commit").ok)
+        detail = self.git.get_commit_detail(str(self.repo), "HEAD")
+        self.assertEqual(detail["author_name"], "rwcochbleidd")
+        self.assertEqual(detail["author_email"], "rwcochbleidd@users.noreply.radicle.local")
+        self.assertEqual(detail["committer_name"], "rwcochbleidd")
+        self.assertEqual(detail["committer_email"], "rwcochbleidd@users.noreply.radicle.local")
+
+        # Scope = custom_radicle only applies when a rad:// remote exists
+        self.state.update_preferences({"git_identity_mode": "custom_radicle"})
+        eff_plain = self.git.get_effective_identity(str(self.repo))
+        self.assertEqual(eff_plain["source"], "repo")
+        self.assertEqual(eff_plain["name"], "Test User")
+
+        self.assertTrue(self.git.add_remote(str(self.repo), "rad", "rad://z3gqcJUoA1n9HaHKufZs5FCSGgv5").ok)
+        eff_rad = self.git.get_effective_identity(str(self.repo))
+        self.assertEqual(eff_rad["source"], "radiclegit")
+        self.assertEqual(eff_rad["name"], "rwcochbleidd")
 
 
 class TestRadServiceAndServer(unittest.TestCase):

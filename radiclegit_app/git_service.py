@@ -13,8 +13,118 @@ from .runner import CommandResult, CommandRunner
 
 
 class GitService:
-    def __init__(self, runner: CommandRunner) -> None:
+    def __init__(self, runner: CommandRunner, state: Any = None) -> None:
         self.runner = runner
+        self.state = state
+
+    # ── Dedicated / Anonymous Git Identity ───────────────────────────────
+
+    def _has_rad_remote(self, path: str) -> bool:
+        for r in self.list_remotes(path):
+            if r.get("is_rad"):
+                return True
+        return False
+
+    def _identity_override(self, path: Optional[str]) -> Optional[Tuple[str, str]]:
+        if not self.state:
+            return None
+        st = self.state.get()
+        mode = st.get("git_identity_mode") or "system"
+        if mode == "system":
+            return None
+        name = (st.get("git_user_name") or "").strip()
+        email = (st.get("git_user_email") or "").strip()
+        if not name or not email:
+            return None
+        if mode == "custom_radicle":
+            if not path or not self._has_rad_remote(path):
+                return None
+        return (name, email)
+
+    def _git_ident(
+        self,
+        args: List[str],
+        cwd: str,
+        stdin_text: Optional[str] = None,
+        timeout: Optional[float] = 60.0,
+        record: bool = True,
+    ) -> CommandResult:
+        override = self._identity_override(cwd)
+        if not override:
+            return self.runner.git(args, cwd=cwd, stdin_text=stdin_text, timeout=timeout, record=record)
+        name, email = override
+        full_args = ["-c", f"user.name={name}", "-c", f"user.email={email}", *args]
+        env_extra = {
+            "GIT_AUTHOR_NAME": name,
+            "GIT_COMMITTER_NAME": name,
+            "GIT_AUTHOR_EMAIL": email,
+            "GIT_COMMITTER_EMAIL": email,
+        }
+        return self.runner.git(
+            full_args,
+            cwd=cwd,
+            stdin_text=stdin_text,
+            env_extra=env_extra,
+            timeout=timeout,
+            record=record,
+        )
+
+    def get_effective_identity(self, path: Optional[str]) -> Dict[str, Any]:
+        st = self.state.get() if self.state else {}
+        mode = st.get("git_identity_mode") or "system"
+        cfg_name = (st.get("git_user_name") or "").strip()
+        cfg_email = (st.get("git_user_email") or "").strip()
+
+        override = self._identity_override(path)
+        if override:
+            return {
+                "name": override[0],
+                "email": override[1],
+                "source": "radiclegit",
+                "mode": mode,
+                "configured_name": cfg_name,
+                "configured_email": cfg_email,
+            }
+
+        repo_name = ""
+        repo_email = ""
+        source = "unset"
+        if path and os.path.isdir(path):
+            ln = self.runner.git(["config", "--local", "--get", "user.name"], cwd=path, record=False)
+            le = self.runner.git(["config", "--local", "--get", "user.email"], cwd=path, record=False)
+            if ln.ok or le.ok:
+                repo_name = ln.stdout.strip()
+                repo_email = le.stdout.strip()
+                if repo_name or repo_email:
+                    source = "repo"
+            gn = self.runner.git(["config", "--get", "user.name"], cwd=path, record=False)
+            ge = self.runner.git(["config", "--get", "user.email"], cwd=path, record=False)
+            eff_name = repo_name or gn.stdout.strip()
+            eff_email = repo_email or ge.stdout.strip()
+            if source == "unset" and (eff_name or eff_email):
+                source = "global"
+        else:
+            gn = self.runner.git(["config", "--global", "--get", "user.name"], record=False)
+            ge = self.runner.git(["config", "--global", "--get", "user.email"], record=False)
+            eff_name = gn.stdout.strip()
+            eff_email = ge.stdout.strip()
+            if eff_name or eff_email:
+                source = "global"
+
+        return {
+            "name": eff_name,
+            "email": eff_email,
+            "source": source,
+            "mode": mode,
+            "configured_name": cfg_name,
+            "configured_email": cfg_email,
+        }
+
+    def apply_identity_to_repo(self, path: str, name: str, email: str) -> CommandResult:
+        r1 = self.runner.git(["config", "--local", "user.name", name.strip()], cwd=path, record=True)
+        if not r1.ok:
+            return r1
+        return self.runner.git(["config", "--local", "user.email", email.strip()], cwd=path, record=True)
 
     # ── Repository Discovery & Summary ───────────────────────────────────
 
@@ -117,6 +227,7 @@ class GitService:
             "has_rad": rad_rid is not None,
             "remotes": remotes,
             "last_commit": last_commit,
+            "git_identity": self.get_effective_identity(root),
         }
 
     # ── Status & Working Tree Changes ────────────────────────────────────
@@ -366,7 +477,7 @@ class GitService:
             args.append("-S")
         if allow_empty:
             args.append("--allow-empty")
-        return self.runner.git(args, cwd=path, record=True)
+        return self._git_ident(args, cwd=path, record=True)
 
     def undo_last_commit(self, path: str) -> CommandResult:
         """GitHub Desktop-style soft reset of HEAD~1 keeping changes staged."""
@@ -557,7 +668,7 @@ class GitService:
         if abort:
             return self.runner.git(["merge", "--abort"], cwd=path, record=True)
         if continue_op:
-            return self.runner.git(["merge", "--continue", "--no-edit"], cwd=path, record=True)
+            return self._git_ident(["merge", "--continue", "--no-edit"], cwd=path, record=True)
         args = ["merge"]
         if no_ff:
             args.append("--no-ff")
@@ -566,28 +677,28 @@ class GitService:
         if ff_only:
             args.append("--ff-only")
         args.append(ref)
-        return self.runner.git(args, cwd=path, record=True)
+        return self._git_ident(args, cwd=path, record=True)
 
     def rebase(self, path: str, onto: Optional[str] = None, abort: bool = False, continue_op: bool = False, skip: bool = False) -> CommandResult:
         if abort:
             return self.runner.git(["rebase", "--abort"], cwd=path, record=True)
         if continue_op:
-            return self.runner.git(["rebase", "--continue"], cwd=path, record=True)
+            return self._git_ident(["rebase", "--continue"], cwd=path, record=True)
         if skip:
-            return self.runner.git(["rebase", "--skip"], cwd=path, record=True)
-        return self.runner.git(["rebase", onto or "HEAD"], cwd=path, record=True)
+            return self._git_ident(["rebase", "--skip"], cwd=path, record=True)
+        return self._git_ident(["rebase", onto or "HEAD"], cwd=path, record=True)
 
     def cherry_pick(self, path: str, sha: str, abort: bool = False, continue_op: bool = False) -> CommandResult:
         if abort:
             return self.runner.git(["cherry-pick", "--abort"], cwd=path, record=True)
         if continue_op:
-            return self.runner.git(["cherry-pick", "--continue"], cwd=path, record=True)
-        return self.runner.git(["cherry-pick", sha], cwd=path, record=True)
+            return self._git_ident(["cherry-pick", "--continue"], cwd=path, record=True)
+        return self._git_ident(["cherry-pick", sha], cwd=path, record=True)
 
     def revert(self, path: str, sha: str, abort: bool = False) -> CommandResult:
         if abort:
             return self.runner.git(["revert", "--abort"], cwd=path, record=True)
-        return self.runner.git(["revert", "--no-edit", sha], cwd=path, record=True)
+        return self._git_ident(["revert", "--no-edit", sha], cwd=path, record=True)
 
     def reset(self, path: str, target: str, mode: str = "mixed") -> CommandResult:
         if mode not in ("soft", "mixed", "hard"):
@@ -613,7 +724,7 @@ class GitService:
 
     def create_tag(self, path: str, name: str, target: str = "HEAD", message: Optional[str] = None) -> CommandResult:
         if message:
-            return self.runner.git(["tag", "-a", name, target, "-m", message], cwd=path, record=True)
+            return self._git_ident(["tag", "-a", name, target, "-m", message], cwd=path, record=True)
         return self.runner.git(["tag", name, target], cwd=path, record=True)
 
     def delete_tag(self, path: str, name: str) -> CommandResult:
@@ -641,7 +752,7 @@ class GitService:
             args.append("-u")
         if message.strip():
             args.extend(["-m", message.strip()])
-        return self.runner.git(args, cwd=path, record=True)
+        return self._git_ident(args, cwd=path, record=True)
 
     def stash_action(self, path: str, action: str, ref: str = "stash@{0}") -> CommandResult:
         if action not in ("apply", "pop", "drop", "show"):

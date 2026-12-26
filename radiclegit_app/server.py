@@ -44,7 +44,7 @@ class AppContext:
     ) -> None:
         self.runner = runner or CommandRunner()
         self.state = state or AppState()
-        self.git = GitService(self.runner)
+        self.git = GitService(self.runner, state=self.state)
         self.rad = RadService(self.runner)
         self.folder_picker = folder_picker
 
@@ -280,6 +280,9 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
             if not repo_path or not ctx.git.is_git_repo(repo_path):
                 return {"ok": False, "error": "No active Git repository"}
             return {"ok": True, "summary": ctx.git.get_summary(repo_path)}
+
+        if path == "/api/git/identity":
+            return {"ok": True, "identity": ctx.git.get_effective_identity(repo_path)}
 
         if path == "/api/git/status":
             if not repo_path or not ctx.git.is_git_repo(repo_path):
@@ -608,6 +611,15 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
         if path == "/api/git/undo-commit":
             assert repo_path
             return _cmd_to_payload(ctx.git.undo_last_commit(repo_path))
+
+        if path == "/api/git/identity/apply-local":
+            if not repo_path:
+                return {"ok": False, "error": "No active local repository"}
+            name = (body.get("name") or "").strip()
+            email = (body.get("email") or "").strip()
+            if not name or not email:
+                return {"ok": False, "error": "Both Git name and email are required"}
+            return _cmd_to_payload(ctx.git.apply_identity_to_repo(repo_path, name, email))
 
         if path == "/api/git/checkout":
             assert repo_path
