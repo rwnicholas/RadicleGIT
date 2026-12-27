@@ -706,8 +706,8 @@ class TestWebKitUIIntegration(unittest.TestCase):
         d.fill("#au-pass", "ui-test-pass")
         d.click("#modal-footer .btn-primary")
         d.wait_for(
-            "document.getElementById('btn-auth-pill')?.classList.contains('hidden')",
-            desc="auth pill hidden after unlock",
+            "document.getElementById('btn-auth-pill')?.classList.contains('hidden') && document.getElementById('modal-backdrop')?.classList.contains('hidden')",
+            desc="auth pill hidden and modal closed after unlock",
         )
 
         # 4. Command failure with 'not found in agent' auto-opens the Unlock modal

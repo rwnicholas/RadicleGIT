@@ -198,7 +198,10 @@ RG.pickPath = async function (targetInputEl, mode = "folder", title = "Select Di
   return null;
 };
 
+let _modalSeq = 0;
+
 RG.openModal = function ({ title, bodyHtml, buttons = [], width = "560px", onMount = null }) {
+  const mySeq = ++_modalSeq;
   const backdrop = document.getElementById("modal-backdrop");
   const card = document.getElementById("modal-card");
   const titleEl = document.getElementById("modal-title");
@@ -220,12 +223,12 @@ RG.openModal = function ({ title, bodyHtml, buttons = [], width = "560px", onMou
         btn.disabled = true;
         try {
           const shouldClose = await b.onClick(bodyEl, btn);
-          if (shouldClose !== false) RG.closeModal();
+          if (shouldClose !== false && _modalSeq === mySeq) RG.closeModal();
         } finally {
           btn.disabled = false;
         }
       } else {
-        RG.closeModal();
+        if (_modalSeq === mySeq) RG.closeModal();
       }
     };
     footerEl.appendChild(btn);
