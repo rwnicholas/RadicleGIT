@@ -233,12 +233,15 @@ class TestWebKitUIIntegration(unittest.TestCase):
         cls.server, cls.port = start_server(cls.env.ctx, host="127.0.0.1", port=0)
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.driver = WebKitUIDriver()
-        cls.driver.load(cls.base_url)
+        cls.driver.load(cls.server.launch_url)
         cls.driver.wait_for(
             "document.getElementById('tb-repo-name')?.textContent.includes('demo-project')",
             timeout=15.0,
             desc="initial bootstrap render",
         )
+        # Verify ?token= was scrubbed from URL bar and meta tag was removed from DOM
+        assert "token=" not in (cls.driver.eval_js("window.location.search") or "")
+        assert cls.driver.eval_js("document.querySelector('meta[name=\"radiclegit-token\"]') === null")
 
     @classmethod
     def tearDownClass(cls) -> None:

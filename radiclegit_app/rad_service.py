@@ -231,9 +231,12 @@ class RadService:
             args.extend(["--signed-refs-feature-level", signed_refs_feature_level])
         if bare:
             args.append("--bare")
-        args.append(rid.strip())
+        clean_rid = rid.strip()
+        if not clean_rid or clean_rid.startswith("-"):
+            raise ValueError("Invalid Radicle repository ID")
+        args.append(clean_rid)
         if target_path and target_path.strip():
-            args.append(os.path.expanduser(target_path.strip()))
+            args.append(os.path.abspath(os.path.expanduser(target_path.strip())))
         return self.runner.rad(args, cwd=cwd, timeout=300.0, record=True)
 
     def checkout_repo(
@@ -1194,9 +1197,19 @@ class RadService:
     # ── Node Control (`rad node` — ALL 11 subcommands) ───────────────────
 
     def node_status(self) -> Dict[str, Any]:
-        nid_res = self.runner.rad(["node", "status", "--only", "nid"], record=False)
+        nid_res = self.runner.rad(["node", "status", "--only", "nid"], timeout=3.0, record=False)
         running = nid_res.ok and bool(nid_res.stdout.strip())
-        full_res = self.runner.rad(["node", "status"], record=False)
+        if not running:
+            return {
+                "ok": True,
+                "running": False,
+                "nid": None,
+                "peers": [],
+                "peer_count": 0,
+                "raw": nid_res.stdout,
+                "stderr": nid_res.stderr,
+            }
+        full_res = self.runner.rad(["node", "status"], timeout=4.0, record=False)
         peers = _parse_rad_table(full_res.stdout) if full_res.ok else []
         return {
             "ok": True,

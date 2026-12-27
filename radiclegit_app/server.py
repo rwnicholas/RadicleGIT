@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import mimetypes
 import os
 import queue
+import secrets
 import subprocess
 import threading
 import time
 import urllib.parse
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -59,13 +62,27 @@ class RadicleGITServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, server_address: tuple[str, int], ctx: AppContext) -> None:
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        ctx: AppContext,
+        auth_token: Optional[str] = None,
+    ) -> None:
         self.ctx = ctx
+        self.auth_token: str = auth_token or secrets.token_urlsafe(32)
         super().__init__(server_address, RadicleGITHandler)
+
+    @property
+    def launch_url(self) -> str:
+        host, port = self.server_address[0], self.server_address[1]
+        token_q = urllib.parse.quote(self.auth_token, safe="")
+        return f"http://{host}:{port}/?token={token_q}"
 
 
 class RadicleGITHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    _COOKIE_NAME = "radiclegit_session"
+    _TOKEN_HEADER = "X-RadicleGIT-Token"
 
     def log_message(self, format: str, *args: Any) -> None:
         # Keep stdout clean unless debugging
@@ -76,42 +93,108 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
     def ctx(self) -> AppContext:
         return self.server.ctx  # type: ignore[attr-defined]
 
+    @property
+    def auth_token(self) -> str:
+        return self.server.auth_token  # type: ignore[attr-defined]
+
+    def _allowed_hosts(self) -> set[str]:
+        port = self.server.server_address[1]
+        return {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+
+    def _allowed_origins(self) -> set[str]:
+        port = self.server.server_address[1]
+        return {f"http://127.0.0.1:{port}", f"http://localhost:{port}", f"http://[::1]:{port}"}
+
+    def _validate_request_origin(self) -> Optional[str]:
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host not in self._allowed_hosts():
+            return "Forbidden Host header"
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if origin and origin not in self._allowed_origins():
+            return "Forbidden Origin header"
+        sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+            return "Forbidden cross-site request"
+        return None
+
+    def _token_matches(self, candidate: Optional[str]) -> bool:
+        if not candidate:
+            return False
+        return hmac.compare_digest(candidate, self.auth_token)
+
+    def _header_token(self) -> str:
+        return (self.headers.get(self._TOKEN_HEADER) or "").strip()
+
+    def _cookie_token(self) -> str:
+        raw_cookie = self.headers.get("Cookie") or ""
+        if not raw_cookie:
+            return ""
+        jar = SimpleCookie()
+        try:
+            jar.load(raw_cookie)
+        except Exception:
+            return ""
+        morsel = jar.get(self._COOKIE_NAME)
+        return morsel.value if morsel else ""
+
+    def _send_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+
     def _send_json(self, data: Any, status: int = 200) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if status >= 400:
+            self.close_connection = True
+            self.send_header("Connection", "close")
+        self._send_security_headers()
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json(self) -> Dict[str, Any]:
-        length = int(self.headers.get("Content-Length", "0") or "0")
-        if length <= 0:
-            return {}
+    def _read_json(self) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            return None, "Invalid Content-Length header"
+        if length < 0 or length > 20 * 1024 * 1024:
+            return None, "Request body size out of bounds"
+        if length == 0:
+            return {}, None
         raw = self.rfile.read(length)
         try:
             parsed = json.loads(raw.decode("utf-8"))
-            return parsed if isinstance(parsed, dict) else {}
         except Exception:
-            return {}
+            return None, "Invalid JSON request body"
+        if not isinstance(parsed, dict):
+            return None, "JSON body must be an object"
+        return parsed, None
 
     def _query_params(self) -> Dict[str, str]:
         parsed = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
         return {k: v[-1] for k, v in qs.items()}
 
-    def _serve_static(self, url_path: str) -> None:
+    def _serve_static(self, url_path: str, set_session_cookie: bool = False) -> None:
         rel = url_path.lstrip("/") or "index.html"
+        web_root = WEB_DIR.resolve()
         target = (WEB_DIR / rel).resolve()
         try:
-            target.relative_to(WEB_DIR.resolve())
+            target.relative_to(web_root)
         except ValueError:
-            self.send_error(HTTPStatus.FORBIDDEN)
+            self._send_json({"ok": False, "error": "Forbidden"}, status=HTTPStatus.FORBIDDEN)
             return
         if not target.is_file():
-            target = WEB_DIR / "index.html"
+            target = web_root / "index.html"
+        is_index = target == (web_root / "index.html")
         content = target.read_bytes()
+        if is_index:
+            token_meta = f'  <meta name="radiclegit-token" content="{self.auth_token}" />\n</head>'
+            html = content.decode("utf-8").replace("</head>", token_meta, 1)
+            content = html.encode("utf-8")
         mime, _ = mimetypes.guess_type(str(target))
         if target.suffix == ".js":
             mime = "application/javascript; charset=utf-8"
@@ -124,7 +207,13 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(content)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-store" if is_index else "no-cache")
+        self._send_security_headers()
+        if set_session_cookie:
+            self.send_header(
+                "Set-Cookie",
+                f"{self._COOKIE_NAME}={self.auth_token}; HttpOnly; SameSite=Strict; Path=/",
+            )
         self.end_headers()
         self.wfile.write(content)
 
@@ -223,22 +312,55 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
                 except Exception:
                     proc.kill()
 
-    # ── GET Router ───────────────────────────────────────────────────────
+    # ── OPTIONS / GET Router ─────────────────────────────────────────────
+
+    def do_OPTIONS(self) -> None:
+        # Never allow cross-origin CORS preflights on the local loopback API.
+        self._send_json({"ok": False, "error": "CORS preflight not allowed"}, status=HTTPStatus.FORBIDDEN)
 
     def do_GET(self) -> None:
+        origin_err = self._validate_request_origin()
+        if origin_err:
+            self._send_json({"ok": False, "error": origin_err}, status=HTTPStatus.FORBIDDEN)
+            return
+
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         q = self._query_params()
 
         if not path.startswith("/api/"):
-            self._serve_static(path)
+            authed_via_query = self._token_matches(q.get("token"))
+            authed = (
+                authed_via_query
+                or self._token_matches(self._cookie_token())
+                or self._token_matches(self._header_token())
+            )
+            if not authed:
+                self._send_json(
+                    {"ok": False, "error": "Unauthorized: missing or invalid RadicleGIT session token"},
+                    status=HTTPStatus.UNAUTHORIZED,
+                )
+                return
+            self._serve_static(path, set_session_cookie=authed_via_query)
             return
 
-        if path == "/api/stream/activity":
-            self._stream_activity()
+        if path in ("/api/stream/activity", "/api/stream/node-events"):
+            authed = (
+                self._token_matches(self._header_token())
+                or self._token_matches(self._cookie_token())
+                or self._token_matches(q.get("token"))
+            )
+            if not authed:
+                self._send_json({"ok": False, "error": "Unauthorized"}, status=HTTPStatus.UNAUTHORIZED)
+                return
+            if path == "/api/stream/activity":
+                self._stream_activity()
+            else:
+                self._stream_node_events()
             return
-        if path == "/api/stream/node-events":
-            self._stream_node_events()
+
+        if not self._token_matches(self._header_token()):
+            self._send_json({"ok": False, "error": "Unauthorized"}, status=HTTPStatus.UNAUTHORIZED)
             return
 
         try:
@@ -486,9 +608,29 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
     # ── POST Router ──────────────────────────────────────────────────────
 
     def do_POST(self) -> None:
+        origin_err = self._validate_request_origin()
+        if origin_err:
+            self._send_json({"ok": False, "error": origin_err}, status=HTTPStatus.FORBIDDEN)
+            return
+
+        if not self._token_matches(self._header_token()):
+            self._send_json({"ok": False, "error": "Unauthorized"}, status=HTTPStatus.UNAUTHORIZED)
+            return
+
+        ctype = (self.headers.get_content_type() or "").strip().lower()
+        if ctype != "application/json":
+            self._send_json(
+                {"ok": False, "error": "Content-Type must be application/json"},
+                status=HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+            )
+            return
+
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        body = self._read_json()
+        body, read_err = self._read_json()
+        if read_err is not None or body is None:
+            self._send_json({"ok": False, "error": read_err or "Invalid JSON body"}, status=HTTPStatus.BAD_REQUEST)
+            return
         try:
             data = self._handle_post(path, body)
             self._send_json(data)
@@ -534,7 +676,14 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
 
         if path == "/api/external/open":
             target = body.get("path") or repo_path or ""
-            return ctx.git.open_external(target, body.get("kind", "files"), body.get("custom_cmd", ""))
+            kind = str(body.get("kind", "files")).strip().lower()
+            prefs = ctx.state.get()
+            configured_cmd = ""
+            if kind == "editor":
+                configured_cmd = str(prefs.get("external_editor") or "")
+            elif kind == "terminal":
+                configured_cmd = str(prefs.get("external_terminal") or "")
+            return ctx.git.open_external(target, kind, configured_cmd)
 
         # ── Git POST endpoints ──
         if path == "/api/git/init":
@@ -979,8 +1128,13 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
         return {"ok": False, "error": f"Unknown POST endpoint: {path}"}
 
 
-def start_server(ctx: AppContext, host: str = "127.0.0.1", port: int = 0) -> tuple[RadicleGITServer, int]:
-    server = RadicleGITServer((host, port), ctx)
+def start_server(
+    ctx: AppContext,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    auth_token: Optional[str] = None,
+) -> tuple[RadicleGITServer, int]:
+    server = RadicleGITServer((host, port), ctx, auth_token=auth_token)
     actual_port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

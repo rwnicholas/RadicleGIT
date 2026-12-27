@@ -481,11 +481,11 @@ RG.app = (function () {
       buttons: [{ label: "Close" }],
       onMount: (m) => {
         m.querySelector("#ext-ed").onclick = async () => {
-          const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "editor", custom_cmd: prefs.external_editor || "" });
+          const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "editor" });
           if (!r.ok) RG.toast(r.error, "err"); else RG.closeModal();
         };
         m.querySelector("#ext-term").onclick = async () => {
-          const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "terminal", custom_cmd: prefs.external_terminal || "" });
+          const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "terminal" });
           if (!r.ok) RG.toast(r.error, "err"); else RG.closeModal();
         };
         m.querySelector("#ext-files").onclick = async () => {

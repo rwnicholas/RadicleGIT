@@ -19,8 +19,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-webkit-6.0 \
             gir1.2-javascriptcore-6.0 xwayland xvfb curl xz-utils
-          RAD_VER="$(curl -fsSL https://files.radicle.xyz/releases/latest/radicle.json | jq -r '.version')"
-          curl -fsSL "https://files.radicle.xyz/releases/${RAD_VER}/radicle-${RAD_VER}-x86_64-unknown-linux-musl.tar.xz" \
+          RAD_VER="$(curl -fsSL https://files.radicle.dev/releases/latest/radicle.json | jq -r '.version')"
+          curl -fsSL "https://files.radicle.dev/releases/${RAD_VER}/radicle-${RAD_VER}-x86_64-unknown-linux-musl.tar.xz" \
             | sudo tar -xJf - --strip-components=2 -C /usr/local/bin --wildcards '*/bin/*'
           rad --version
 

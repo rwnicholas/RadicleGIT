@@ -18,6 +18,7 @@ class TestApiServerEndToEnd(unittest.TestCase):
         self.env = IsolatedRadicleEnv(init_rad_repo=has_rad_cli())
         self.server, self.port = start_server(self.env.ctx, host="127.0.0.1", port=0)
         self.base = f"http://127.0.0.1:{self.port}"
+        self.token = self.server.auth_token
 
     def tearDown(self) -> None:
         self.server.shutdown()
@@ -25,7 +26,11 @@ class TestApiServerEndToEnd(unittest.TestCase):
         self.env.cleanup()
 
     def _get(self, path: str):
-        with urllib.request.urlopen(f"{self.base}{path}", timeout=15) as r:
+        req = urllib.request.Request(
+            f"{self.base}{path}",
+            headers={"X-RadicleGIT-Token": self.token},
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
             return r.status, json.loads(r.read().decode("utf-8"))
 
     def _post(self, path: str, body: dict):
@@ -33,7 +38,10 @@ class TestApiServerEndToEnd(unittest.TestCase):
         req = urllib.request.Request(
             f"{self.base}{path}",
             data=data,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "X-RadicleGIT-Token": self.token,
+            },
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=20) as r:
@@ -67,7 +75,11 @@ class TestApiServerEndToEnd(unittest.TestCase):
 
         # Path traversal attempt on static file server must NOT leak files outside web/
         try:
-            with urllib.request.urlopen(f"{self.base}/../../pyproject.toml", timeout=5) as r:
+            req = urllib.request.Request(
+                f"{self.base}/../../pyproject.toml",
+                headers={"X-RadicleGIT-Token": self.token},
+            )
+            with urllib.request.urlopen(req, timeout=5) as r:
                 body = r.read().decode("utf-8")
                 self.assertNotIn("[project]", body)
         except urllib.error.HTTPError as e:
@@ -79,13 +91,134 @@ class TestApiServerEndToEnd(unittest.TestCase):
         _, unk_post = self._post("/api/does/not/exist", {})
         self.assertFalse(unk_post["ok"])
 
+    def test_loopback_security_auth_origin_content_type_and_hardening(self) -> None:
+        import http.client
+
+        # 1. Missing token rejected with 401 on /, /api/* GET, /api/* POST, and SSE
+        for method, path, headers, body in [
+            ("GET", "/", {}, None),
+            ("GET", "/api/bootstrap", {}, None),
+            ("GET", "/api/stream/activity", {}, None),
+            ("POST", "/api/preferences", {"Content-Type": "application/json"}, b'{"theme":"light"}'),
+        ]:
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            conn.request(method, path, body=body, headers=headers)
+            resp = conn.getresponse()
+            resp.read()
+            conn.close()
+            self.assertEqual(resp.status, 401, f"Expected 401 for unauthenticated {method} {path}")
+
+        # 2. Wrong token rejected with 401
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/api/bootstrap", headers={"X-RadicleGIT-Token": "wrong-token"})
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        self.assertEqual(resp.status, 401)
+
+        # 3. Cookie-only POST (without X-RadicleGIT-Token header) rejected with 401
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request(
+            "POST",
+            "/api/preferences",
+            body=b'{"theme":"light"}',
+            headers={
+                "Content-Type": "application/json",
+                "Cookie": f"radiclegit_session={self.token}",
+            },
+        )
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        self.assertEqual(resp.status, 401)
+
+        # 4. CORS simple request (Content-Type: text/plain) rejected with 415 even with valid token
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request(
+            "POST",
+            "/api/preferences",
+            body=b'{"theme":"light"}',
+            headers={
+                "Content-Type": "text/plain",
+                "X-RadicleGIT-Token": self.token,
+            },
+        )
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        self.assertEqual(resp.status, 415)
+
+        # 5. Foreign Origin, cross-site Sec-Fetch-Site, DNS-rebinding Host, and OPTIONS rejected with 403
+        for method, path, extra_headers in [
+            ("GET", "/api/bootstrap", {"Origin": "https://evil.example", "X-RadicleGIT-Token": self.token}),
+            ("POST", "/api/preferences", {"Origin": "null", "Content-Type": "application/json", "X-RadicleGIT-Token": self.token}),
+            ("GET", "/api/bootstrap", {"Sec-Fetch-Site": "cross-site", "X-RadicleGIT-Token": self.token}),
+            ("GET", "/api/bootstrap", {"Host": f"evil.example:{self.port}", "X-RadicleGIT-Token": self.token}),
+            ("OPTIONS", "/api/preferences", {"Origin": "https://evil.example"}),
+        ]:
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            conn.request(method, path, body=b"{}" if method == "POST" else None, headers=extra_headers)
+            resp = conn.getresponse()
+            resp.read()
+            self.assertIsNone(resp.getheader("Access-Control-Allow-Origin"))
+            conn.close()
+            self.assertEqual(resp.status, 403, f"Expected 403 for {method} {path} with {extra_headers}")
+
+        # 6. Initial launch URL sets HttpOnly SameSite=Strict session cookie and embeds meta token
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", f"/?token={self.token}")
+        resp = conn.getresponse()
+        html = resp.read().decode("utf-8")
+        cookie_hdr = resp.getheader("Set-Cookie") or ""
+        conn.close()
+        self.assertEqual(resp.status, 200)
+        self.assertIn(f'content="{self.token}"', html)
+        self.assertIn("HttpOnly", cookie_hdr)
+        self.assertIn("SameSite=Strict", cookie_hdr)
+
+        # 7. git clone option injection & ext:: protocol are blocked
+        marker = self.env.repo_dir.parent / "should_not_exist"
+        for bad_url in [f"--upload-pack=touch {marker}", f"ext::sh -c touch\\ {marker}"]:
+            req = urllib.request.Request(
+                f"{self.base}/api/git/clone",
+                data=json.dumps({"url": bad_url, "target_dir": str(self.env.repo_dir.parent / "cloned")}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-RadicleGIT-Token": self.token},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    res = json.loads(r.read().decode("utf-8"))
+                    self.assertFalse(res.get("ok"))
+            except urllib.error.HTTPError as e:
+                self.assertGreaterEqual(e.code, 400)
+            self.assertFalse(marker.exists(), f"Option injection executed for {bad_url}")
+
+        # 8. /api/external/open ignores request-supplied custom_cmd and rejects relative editor paths
+        # Set an invalid relative external_editor in prefs; request-body custom_cmd must NOT override it
+        self._post("/api/preferences", {"external_editor": "./relative-evil-script.sh"})
+        _, ext_res = self._post(
+            "/api/external/open",
+            {"path": str(self.env.repo_dir), "kind": "editor", "custom_cmd": "/bin/true"},
+        )
+        self.assertFalse(ext_res["ok"])
+        self.assertIn("relative path", ext_res["error"].lower())
+        # Reject opening non-directory files
+        file_path = self.env.repo_dir / "README.md"
+        file_path.write_text("hi\n", encoding="utf-8")
+        _, file_res = self._post("/api/external/open", {"path": str(file_path), "kind": "files"})
+        self.assertFalse(file_res["ok"])
+
     def test_git_api_full_cycle_and_sse_activity_stream(self) -> None:
         received = []
         ready = threading.Event()
 
         def listen_sse() -> None:
             try:
-                with urllib.request.urlopen(f"{self.base}/api/stream/activity", timeout=10) as resp:
+                req = urllib.request.Request(
+                    f"{self.base}/api/stream/activity",
+                    headers={"X-RadicleGIT-Token": self.token},
+                )
+                with urllib.request.urlopen(req, timeout=10) as resp:
                     ready.set()
                     for raw_line in resp:
                         line = raw_line.decode("utf-8", errors="replace").strip()

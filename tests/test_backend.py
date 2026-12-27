@@ -148,12 +148,20 @@ class TestRadServiceAndServer(unittest.TestCase):
         self.tmp.cleanup()
 
     def _get_json(self, path: str):
-        with urllib.request.urlopen(f"{self.base}{path}", timeout=15) as r:
+        req = urllib.request.Request(
+            f"{self.base}{path}",
+            headers={"X-RadicleGIT-Token": self.server.auth_token},
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
             self.assertEqual(r.status, 200)
             return json.loads(r.read().decode("utf-8"))
 
     def _get_text(self, path: str):
-        with urllib.request.urlopen(f"{self.base}{path}", timeout=10) as r:
+        req = urllib.request.Request(
+            f"{self.base}{path}",
+            headers={"X-RadicleGIT-Token": self.server.auth_token},
+        )
+        with urllib.request.urlopen(req, timeout=10) as r:
             self.assertEqual(r.status, 200)
             return r.read().decode("utf-8")
 

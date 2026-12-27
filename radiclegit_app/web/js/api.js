@@ -39,20 +39,37 @@ RG.fmtTime = function (ts) {
   }
 };
 
+const _authToken = (function () {
+  const meta = document.querySelector('meta[name="radiclegit-token"]');
+  const token = meta ? (meta.getAttribute("content") || "").trim() : "";
+  if (meta) meta.remove();
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("token")) {
+      url.searchParams.delete("token");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  } catch {}
+  return token;
+})();
+
 RG.apiGet = async function (url, params = {}) {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
   }
   const full = qs.toString() ? `${url}?${qs.toString()}` : url;
-  const resp = await fetch(full, { cache: "no-store" });
+  const headers = _authToken ? { "X-RadicleGIT-Token": _authToken } : {};
+  const resp = await fetch(full, { cache: "no-store", headers });
   return resp.json();
 };
 
 RG.apiPost = async function (url, body = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (_authToken) headers["X-RadicleGIT-Token"] = _authToken;
   const resp = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
   });
   return resp.json();

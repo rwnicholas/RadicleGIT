@@ -17,6 +17,26 @@ class GitService:
         self.runner = runner
         self.state = state
 
+    @staticmethod
+    def _validate_arg(value: str, label: str, *, allow_empty: bool = False) -> str:
+        val = (value or "").strip()
+        if not val:
+            if allow_empty:
+                return ""
+            raise ValueError(f"Missing required {label}")
+        if val.startswith("-"):
+            raise ValueError(f"Invalid {label}: value cannot start with '-'")
+        if "\x00" in val or "\n" in val or "\r" in val:
+            raise ValueError(f"Invalid {label}: contains control characters")
+        return val
+
+    @classmethod
+    def _validate_url(cls, value: str, label: str = "URL") -> str:
+        val = cls._validate_arg(value, label)
+        if val.lower().startswith("ext::"):
+            raise ValueError(f"Invalid {label}: ext:: remote helper protocol is not allowed")
+        return val
+
     # ── Dedicated / Anonymous Git Identity ───────────────────────────────
 
     def _has_rad_remote(self, path: str) -> bool:
@@ -541,6 +561,7 @@ class GitService:
         return {"commits": commits, "ok": res.ok, "stderr": res.stderr}
 
     def get_commit_detail(self, path: str, sha: str) -> Dict[str, Any]:
+        sha = self._validate_arg(sha, "commit SHA")
         fmt = "%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%ar%x1f%cn%x1f%ce%x1f%cI%x1f%s%x1f%b%x1f%D%x1f%G?%x1f%GS"
         meta_res = self.runner.git(["show", "-s", f"--format={fmt}", sha], cwd=path, record=False)
         if not meta_res.ok:
@@ -594,6 +615,7 @@ class GitService:
         }
 
     def get_commit_diff(self, path: str, sha: str, filepath: Optional[str] = None) -> Dict[str, Any]:
+        sha = self._validate_arg(sha, "commit SHA")
         args = ["show", "--format=", "--no-color", sha]
         if filepath:
             args.extend(["--", filepath])
@@ -634,26 +656,33 @@ class GitService:
         return {"local": local_branches, "remote": remote_branches, "ok": res.ok}
 
     def checkout(self, path: str, ref: str, create_branch: Optional[str] = None) -> CommandResult:
+        ref = self._validate_arg(ref, "ref")
         if create_branch:
+            create_branch = self._validate_arg(create_branch, "branch name")
             return self.runner.git(["checkout", "-b", create_branch, ref], cwd=path, record=True)
         return self.runner.git(["checkout", ref], cwd=path, record=True)
 
     def create_branch(self, path: str, name: str, start_point: Optional[str] = None, checkout: bool = True) -> CommandResult:
+        name = self._validate_arg(name, "branch name")
+        sp = self._validate_arg(start_point or "", "start point", allow_empty=True)
         if checkout:
             args = ["checkout", "-b", name]
-            if start_point:
-                args.append(start_point)
+            if sp:
+                args.append(sp)
             return self.runner.git(args, cwd=path, record=True)
         args = ["branch", name]
-        if start_point:
-            args.append(start_point)
+        if sp:
+            args.append(sp)
         return self.runner.git(args, cwd=path, record=True)
 
     def delete_branch(self, path: str, name: str, force: bool = False) -> CommandResult:
-        return self.runner.git(["branch", "-D" if force else "-d", name], cwd=path, record=True)
+        name = self._validate_arg(name, "branch name")
+        return self.runner.git(["branch", "-D" if force else "-d", "--", name], cwd=path, record=True)
 
     def rename_branch(self, path: str, old_name: str, new_name: str) -> CommandResult:
-        return self.runner.git(["branch", "-m", old_name, new_name], cwd=path, record=True)
+        old_name = self._validate_arg(old_name, "old branch name")
+        new_name = self._validate_arg(new_name, "new branch name")
+        return self.runner.git(["branch", "-m", "--", old_name, new_name], cwd=path, record=True)
 
     def merge(
         self,
@@ -669,6 +698,7 @@ class GitService:
             return self.runner.git(["merge", "--abort"], cwd=path, record=True)
         if continue_op:
             return self._git_ident(["merge", "--continue", "--no-edit"], cwd=path, record=True)
+        ref = self._validate_arg(ref, "merge ref")
         args = ["merge"]
         if no_ff:
             args.append("--no-ff")
@@ -686,23 +716,27 @@ class GitService:
             return self._git_ident(["rebase", "--continue"], cwd=path, record=True)
         if skip:
             return self._git_ident(["rebase", "--skip"], cwd=path, record=True)
-        return self._git_ident(["rebase", onto or "HEAD"], cwd=path, record=True)
+        onto_ref = self._validate_arg(onto or "HEAD", "rebase onto ref")
+        return self._git_ident(["rebase", onto_ref], cwd=path, record=True)
 
     def cherry_pick(self, path: str, sha: str, abort: bool = False, continue_op: bool = False) -> CommandResult:
         if abort:
             return self.runner.git(["cherry-pick", "--abort"], cwd=path, record=True)
         if continue_op:
             return self._git_ident(["cherry-pick", "--continue"], cwd=path, record=True)
+        sha = self._validate_arg(sha, "commit SHA")
         return self._git_ident(["cherry-pick", sha], cwd=path, record=True)
 
     def revert(self, path: str, sha: str, abort: bool = False) -> CommandResult:
         if abort:
             return self.runner.git(["revert", "--abort"], cwd=path, record=True)
+        sha = self._validate_arg(sha, "commit SHA")
         return self._git_ident(["revert", "--no-edit", sha], cwd=path, record=True)
 
     def reset(self, path: str, target: str, mode: str = "mixed") -> CommandResult:
         if mode not in ("soft", "mixed", "hard"):
             mode = "mixed"
+        target = self._validate_arg(target, "reset target")
         return self.runner.git(["reset", f"--{mode}", target], cwd=path, record=True)
 
     # ── Tags ─────────────────────────────────────────────────────────────
@@ -723,12 +757,15 @@ class GitService:
         return tags
 
     def create_tag(self, path: str, name: str, target: str = "HEAD", message: Optional[str] = None) -> CommandResult:
+        name = self._validate_arg(name, "tag name")
+        target = self._validate_arg(target, "tag target")
         if message:
-            return self._git_ident(["tag", "-a", name, target, "-m", message], cwd=path, record=True)
-        return self.runner.git(["tag", name, target], cwd=path, record=True)
+            return self._git_ident(["tag", "-a", "-m", message, "--", name, target], cwd=path, record=True)
+        return self.runner.git(["tag", "--", name, target], cwd=path, record=True)
 
     def delete_tag(self, path: str, name: str) -> CommandResult:
-        return self.runner.git(["tag", "-d", name], cwd=path, record=True)
+        name = self._validate_arg(name, "tag name")
+        return self.runner.git(["tag", "-d", "--", name], cwd=path, record=True)
 
     # ── Stash ────────────────────────────────────────────────────────────
 
@@ -757,6 +794,7 @@ class GitService:
     def stash_action(self, path: str, action: str, ref: str = "stash@{0}") -> CommandResult:
         if action not in ("apply", "pop", "drop", "show"):
             raise ValueError(f"Unsupported stash action: {action}")
+        ref = self._validate_arg(ref, "stash ref")
         if action == "show":
             return self.runner.git(["stash", "show", "-p", "--no-color", ref], cwd=path, record=False)
         return self.runner.git(["stash", action, ref], cwd=path, record=True)
@@ -782,9 +820,12 @@ class GitService:
         return list(remotes.values())
 
     def add_remote(self, path: str, name: str, url: str) -> CommandResult:
-        return self.runner.git(["remote", "add", name, url], cwd=path, record=True)
+        name = self._validate_arg(name, "remote name")
+        url = self._validate_url(url, "remote URL")
+        return self.runner.git(["remote", "add", "--", name, url], cwd=path, record=True)
 
     def remove_remote(self, path: str, name: str) -> CommandResult:
+        name = self._validate_arg(name, "remote name")
         return self.runner.git(["remote", "remove", name], cwd=path, record=True)
 
     def fetch(self, path: str, remote: Optional[str] = None, prune: bool = True, tags: bool = False) -> CommandResult:
@@ -794,7 +835,7 @@ class GitService:
         if tags:
             args.append("--tags")
         if remote:
-            args.append(remote)
+            args.append(self._validate_arg(remote, "remote"))
         else:
             args.append("--all")
         return self.runner.git(args, cwd=path, timeout=120.0, record=True)
@@ -804,9 +845,9 @@ class GitService:
         if rebase:
             args.append("--rebase")
         if remote:
-            args.append(remote)
+            args.append(self._validate_arg(remote, "remote"))
             if branch:
-                args.append(branch)
+                args.append(self._validate_arg(branch, "branch"))
         return self.runner.git(args, cwd=path, timeout=120.0, record=True)
 
     def push(
@@ -829,9 +870,9 @@ class GitService:
         for opt in push_options or []:
             args.extend(["-o", opt])
         if remote:
-            args.append(remote)
+            args.append(self._validate_arg(remote, "remote"))
         if refspec:
-            args.append(refspec)
+            args.append(self._validate_arg(refspec, "refspec"))
         return self.runner.git(args, cwd=path, timeout=120.0, record=True)
 
     def push_radicle_patch(
@@ -880,47 +921,61 @@ class GitService:
         os.makedirs(path, exist_ok=True)
         args = ["init"]
         if default_branch:
-            args.extend(["-b", default_branch])
+            args.extend(["-b", self._validate_arg(default_branch, "default branch")])
         return self.runner.git(args, cwd=path, record=True)
 
     def clone_repo(self, url: str, target_dir: str, bare: bool = False) -> CommandResult:
+        clean_url = self._validate_url(url, "clone URL")
+        clean_target = self._validate_arg(target_dir, "target directory")
         args = ["clone"]
         if bare:
             args.append("--bare")
-        args.extend([url, target_dir])
+        args.extend(["--", clean_url, clean_target])
         return self.runner.git(args, timeout=300.0, record=True)
 
     # ── External OS Launchers ────────────────────────────────────────────
 
     def open_external(self, path: str, kind: str, custom_cmd: str = "") -> Dict[str, Any]:
-        if not os.path.exists(path):
-            return {"ok": False, "error": f"Path does not exist: {path}"}
+        if kind not in ("files", "terminal", "editor"):
+            return {"ok": False, "error": f"Unknown external launcher: {kind}"}
+        real_path = os.path.realpath(os.path.expanduser(path or ""))
+        if not os.path.isdir(real_path):
+            return {"ok": False, "error": f"Directory does not exist: {path}"}
         try:
-            if custom_cmd.strip():
-                subprocess.Popen([custom_cmd.strip(), path])
-                return {"ok": True}
+            cmd = (custom_cmd or "").strip()
+            if cmd and kind in ("editor", "terminal"):
+                if "/" in cmd and not os.path.isabs(cmd):
+                    return {"ok": False, "error": "Configured launcher command cannot be a relative path"}
+                exe = cmd if os.path.isabs(cmd) else shutil.which(cmd)
+                if not exe or not os.path.isfile(exe) or not os.access(exe, os.X_OK):
+                    return {"ok": False, "error": f"Configured launcher not found or not executable: {cmd}"}
+                if kind == "terminal":
+                    subprocess.Popen([exe], cwd=real_path)
+                else:
+                    subprocess.Popen([exe, real_path])
+                return {"ok": True, "launched": os.path.basename(exe)}
             if kind == "files":
-                subprocess.Popen(["xdg-open", path])
+                subprocess.Popen(["xdg-open", real_path])
                 return {"ok": True}
             if kind == "terminal":
                 for term in ["kitty", "alacritty", "wezterm", "ghostty", "konsole", "gnome-terminal", "xfce4-terminal", "foot", "xterm"]:
                     exe = shutil.which(term)
                     if exe:
                         if term == "gnome-terminal":
-                            subprocess.Popen([exe, "--working-directory", path])
+                            subprocess.Popen([exe, "--working-directory", real_path])
                         elif term == "konsole":
-                            subprocess.Popen([exe, "--workdir", path])
+                            subprocess.Popen([exe, "--workdir", real_path])
                         else:
-                            subprocess.Popen([exe], cwd=path)
+                            subprocess.Popen([exe], cwd=real_path)
                         return {"ok": True, "launched": term}
                 return {"ok": False, "error": "No supported terminal emulator found"}
             if kind == "editor":
                 for ed in ["code", "codium", "cursor", "zed", "subl", "kate", "gedit"]:
                     exe = shutil.which(ed)
                     if exe:
-                        subprocess.Popen([exe, path])
+                        subprocess.Popen([exe, real_path])
                         return {"ok": True, "launched": ed}
-                subprocess.Popen(["xdg-open", path])
+                subprocess.Popen(["xdg-open", real_path])
                 return {"ok": True, "launched": "xdg-open"}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}

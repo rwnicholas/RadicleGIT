@@ -36,8 +36,8 @@ def main(argv: list[str] | None = None) -> int:
             ctx.state.add_repository(root)
 
     port = args.port or (8788 if args.web else 0)
-    server, actual_port = start_server(ctx, host="127.0.0.1", port=port)
-    url = f"http://127.0.0.1:{actual_port}"
+    server, _actual_port = start_server(ctx, host="127.0.0.1", port=port)
+    url = server.launch_url
 
     if args.web:
         print(f"RadicleGIT running at {url}", flush=True)
