@@ -384,12 +384,14 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
             active_summary = None
             if repo_path and ctx.git.is_git_repo(repo_path):
                 active_summary = ctx.git.get_summary(repo_path)
+            rad_self = ctx.rad.get_self()
             return {
                 "ok": True,
                 "state": st,
                 "local_repos": local_repos,
                 "active_repo": active_summary,
-                "rad_self": ctx.rad.get_self(),
+                "rad_self": rad_self,
+                "rad_auth": ctx.rad.agent_status(rad_self),
                 "rad_version": ctx.rad.get_version(),
                 "node_status": ctx.rad.node_status(),
                 "inbox_unread": ctx.rad.inbox_list(all_repos=True).get("unread_count", 0),
@@ -477,6 +479,9 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
         # ── Radicle GET endpoints ──
         if path == "/api/rad/self":
             return ctx.rad.get_self()
+
+        if path == "/api/rad/auth-status":
+            return ctx.rad.agent_status()
         if path == "/api/rad/version":
             return ctx.rad.get_version()
         if path == "/api/rad/path":

@@ -15,7 +15,7 @@ from tests.rad_fixture import IsolatedRadicleEnv, has_rad_cli
 
 class TestApiServerEndToEnd(unittest.TestCase):
     def setUp(self) -> None:
-        self.env = IsolatedRadicleEnv(init_rad_repo=has_rad_cli())
+        self.env = IsolatedRadicleEnv(init_rad_repo=has_rad_cli(), passphrase="test-rad-pass")
         self.server, self.port = start_server(self.env.ctx, host="127.0.0.1", port=0)
         self.base = f"http://127.0.0.1:{self.port}"
         self.token = self.server.auth_token
@@ -301,6 +301,28 @@ class TestApiServerEndToEnd(unittest.TestCase):
         _, pdiff = self._get(f"/api/rad/patch/diff?rid={self.env.rid}&id={pid}")
         self.assertTrue(pdiff["ok"])
         self.assertIn("Updated via API", pdiff["diff"])
+
+        # Verify /api/rad/auth-status detects unlocked vs locked ssh-agent state
+        _, st_unlocked = self._get("/api/rad/auth-status")
+        self.assertTrue(st_unlocked["has_profile"])
+        self.assertTrue(st_unlocked["key_encrypted"])
+        self.assertTrue(st_unlocked["agent_available"])
+        self.assertTrue(st_unlocked["key_loaded"])
+        self.assertTrue(st_unlocked["key_ready"])
+
+        self.env.runner.run(["ssh-add", "-D"], record=False)
+        _, st_locked = self._get("/api/rad/auth-status")
+        self.assertTrue(st_locked["has_profile"])
+        self.assertTrue(st_locked["key_encrypted"])
+        self.assertTrue(st_locked["agent_available"])
+        self.assertFalse(st_locked["key_loaded"])
+        self.assertFalse(st_locked["key_ready"])
+
+        _, auth_res = self._post("/api/rad/auth", {"alias": None, "passphrase": "test-rad-pass"})
+        self.assertTrue(auth_res["ok"], auth_res)
+        _, st_reloaded = self._get("/api/rad/auth-status")
+        self.assertTrue(st_reloaded["key_loaded"])
+        self.assertTrue(st_reloaded["key_ready"])
 
 
 if __name__ == "__main__":

@@ -40,6 +40,7 @@ RG.views.settings = (function () {
     ]);
 
     const appState = (RG.state.bootstrap && RG.state.bootstrap.state) || {};
+    const authStatus = (RG.state.bootstrap && RG.state.bootstrap.rad_auth) || {};
     const gi = (gitIdentRes && gitIdentRes.identity) || {};
     const giMode = appState.git_identity_mode || gi.mode || "system";
     const giName = appState.git_user_name || gi.configured_name || "";
@@ -103,6 +104,13 @@ RG.views.settings = (function () {
             <tr><th>Node ID (NID)</th><td class="mono">${RG.esc(selfInfo.nid || "—")} <button class="btn btn-xs" id="cp-nid">Copy</button></td></tr>
             <tr><th>SSH Fingerprint</th><td class="mono">${RG.esc(selfInfo.ssh_fingerprint || "—")}</td></tr>
             <tr><th>SSH Public Key</th><td class="mono" style="word-break:break-all">${RG.esc(selfInfo.ssh_key || "—")} <button class="btn btn-xs" id="cp-ssh">Copy</button></td></tr>
+            <tr><th>SSH-Agent Status</th><td>${
+              authStatus.key_loaded
+                ? `<span class="badge badge-rad">Unlocked in ssh-agent</span>`
+                : (authStatus.has_profile && !authStatus.key_encrypted)
+                  ? `<span class="badge badge-rad">Ready (no passphrase)</span>`
+                  : `<span class="badge badge-warn">${RG.esc(authStatus.has_profile ? "Locked (not in ssh-agent)" : "Profile not initialized")}</span>`
+            }</td></tr>
             <tr><th>Radicle Home (<code>rad path</code>)</th><td class="mono">${RG.esc(pathInfo.path || selfInfo.home || "—")}</td></tr>
             <tr><th>Config Path</th><td class="mono">${RG.esc(selfInfo.config_path || "—")}</td></tr>
             <tr><th>CLI Version (<code>rad version</code>)</th><td class="mono">${RG.esc(ver.version || ver.raw || "—")} (${RG.esc(ver.commit || "")})</td></tr>
@@ -183,31 +191,7 @@ RG.views.settings = (function () {
     body.querySelector("#cp-ssh").onclick = () => RG.copyText(selfInfo.ssh_key || "", "Copied SSH public key");
 
     body.querySelector("#btn-rad-auth").onclick = () => {
-      RG.openModal({
-        title: "Radicle Auth (rad auth --stdin)",
-        bodyHtml: `
-          <p class="muted">Unlock your existing Radicle key into <code>ssh-agent</code> or initialize a new identity. Passphrase is sent via stdin and never logged.</p>
-          <div class="form-group"><label class="form-label">Alias (only needed when initializing a new profile)</label><input class="input" id="au-alias" placeholder="e.g. alice" /></div>
-          <div class="form-group"><label class="form-label">Passphrase</label><input class="input" type="password" id="au-pass" placeholder="Leave empty if key has no passphrase" /></div>
-        `,
-        buttons: [
-          { label: "Cancel" },
-          {
-            label: "Authenticate",
-            cls: "btn-primary",
-            onClick: async (m) => {
-              const r = await RG.apiPost("/api/rad/auth", {
-                alias: m.querySelector("#au-alias").value.trim() || null,
-                passphrase: m.querySelector("#au-pass").value,
-              });
-              if (RG.handleCmdResult(r, "Authenticated with Radicle")) {
-                RG.app.refreshAll();
-                renderProfile(body);
-              }
-            },
-          },
-        ],
-      });
+      RG.openAuthModal({ onSuccess: () => renderProfile(body) });
     };
 
     body.querySelector("#btn-rad-debug").onclick = async () => {

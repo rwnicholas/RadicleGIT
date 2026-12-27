@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -88,6 +89,69 @@ class RadService:
             "ssh_fingerprint": ssh_fp,
             "raw": full.stdout,
             "stderr": full.stderr,
+        }
+
+    @staticmethod
+    def _is_key_encrypted(key_path: Path) -> bool:
+        """Return True if an OpenSSH private key file is encrypted with a passphrase."""
+        try:
+            lines = [
+                line.strip()
+                for line in key_path.read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.startswith("-----")
+            ]
+            raw = base64.b64decode("".join(lines))
+            magic = b"openssh-key-v1\x00"
+            if not raw.startswith(magic):
+                return True
+            off = len(magic)
+            if len(raw) < off + 4:
+                return True
+            cipher_len = int.from_bytes(raw[off:off + 4], "big")
+            cipher = raw[off + 4:off + 4 + cipher_len]
+            return cipher != b"none"
+        except Exception:
+            return True
+
+    def agent_status(self, self_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        me = self_info if self_info is not None else self.get_self()
+        has_profile = bool(me.get("did"))
+        fp = (me.get("ssh_fingerprint") or "").strip()
+        ssh_key = (me.get("ssh_key") or "").strip()
+        rad_home = Path(me.get("home") or os.path.expanduser("~/.radicle"))
+        key_path = rad_home / "keys" / "radicle"
+        key_encrypted = self._is_key_encrypted(key_path) if (has_profile and key_path.is_file()) else False
+
+        res = self.runner.run(["ssh-add", "-l", "-E", "sha256"], timeout=2.0, record=False)
+        # ssh-add exit codes: 0 = keys listed, 1 = agent running but empty, 2 = cannot connect
+        if res.returncode == 0:
+            agent_available = True
+            key_loaded = bool(fp and fp in res.stdout)
+            if not key_loaded and ssh_key:
+                pub_res = self.runner.run(["ssh-add", "-L"], timeout=2.0, record=False)
+                if pub_res.returncode == 0:
+                    key_body = " ".join(ssh_key.split()[:2])
+                    key_loaded = bool(key_body and key_body in pub_res.stdout)
+            err = ""
+        elif res.returncode == 1:
+            agent_available = True
+            key_loaded = False
+            err = ""
+        else:
+            agent_available = False
+            key_loaded = False
+            err = (res.stderr or res.stdout or "ssh-agent unavailable").strip()
+        key_ready = bool(has_profile and (not key_encrypted or key_loaded))
+        return {
+            "ok": True,
+            "has_profile": has_profile,
+            "key_encrypted": key_encrypted,
+            "agent_available": agent_available,
+            "key_loaded": bool(has_profile and key_loaded),
+            "key_ready": key_ready,
+            "alias": me.get("alias") or "",
+            "fingerprint": fp,
+            "error": err,
         }
 
     def auth(self, alias: Optional[str] = None, passphrase: Optional[str] = None) -> CommandResult:

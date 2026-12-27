@@ -229,7 +229,7 @@ class TestWebKitUIIntegration(unittest.TestCase):
             os.environ["GDK_BACKEND"] = "x11"
             time.sleep(1.0)
 
-        cls.env = IsolatedRadicleEnv(init_rad_repo=has_rad_cli())
+        cls.env = IsolatedRadicleEnv(init_rad_repo=has_rad_cli(), passphrase="ui-test-pass")
         cls.server, cls.port = start_server(cls.env.ctx, host="127.0.0.1", port=0)
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.driver = WebKitUIDriver()
@@ -680,6 +680,56 @@ class TestWebKitUIIntegration(unittest.TestCase):
         self.assertEqual(d.eval_js("document.documentElement.getAttribute('data-theme')"), "light")
         d.click("#btn-theme-toggle")
         self.assertEqual(d.eval_js("document.documentElement.getAttribute('data-theme')"), "dark")
+
+    @unittest.skipUnless(has_rad_cli(), "rad CLI not installed")
+    def test_08_key_locked_topbar_indicator_and_unlock_modal(self) -> None:
+        d = self.driver
+        # 1. When Radicle key is unlocked in ssh-agent, topbar Key Locked pill stays hidden
+        d.click("#btn-refresh-all")
+        d.wait_for(
+            "document.getElementById('btn-auth-pill')?.classList.contains('hidden')",
+            desc="auth pill hidden while key unlocked",
+        )
+
+        # 2. Clear isolated ssh-agent -> topbar shows "Key Locked — Unlock" pill
+        self.env.runner.run(["ssh-add", "-D"], record=False)
+        d.click("#btn-refresh-all")
+        d.wait_for(
+            "!document.getElementById('btn-auth-pill')?.classList.contains('hidden')",
+            desc="auth pill visible when key locked",
+        )
+        self.assertIn("Key Locked", d.text("#btn-auth-pill"))
+
+        # 3. Clicking the topbar pill opens Unlock modal and unlocking hides the pill again
+        d.click("#btn-auth-pill")
+        d.wait_for("document.getElementById('modal-title')?.textContent.includes('Unlock Radicle Key')", desc="unlock modal open")
+        d.fill("#au-pass", "ui-test-pass")
+        d.click("#modal-footer .btn-primary")
+        d.wait_for(
+            "document.getElementById('btn-auth-pill')?.classList.contains('hidden')",
+            desc="auth pill hidden after unlock",
+        )
+
+        # 4. Command failure with 'not found in agent' auto-opens the Unlock modal
+        self.env.runner.run(["ssh-add", "-D"], record=False)
+        d.exec_js("""
+            RG.handleCmdResult({
+                ok: false,
+                stderr: "error: Identity z6MkoaVhVm5LB9HGbbqqKx3hde65QKuH8jfyRDdoD6BK6R4c not found in agent."
+            });
+            return true;
+        """)
+        d.wait_for(
+            "!document.getElementById('modal-backdrop')?.classList.contains('hidden') && document.getElementById('modal-body')?.textContent.includes('not loaded in ssh-agent')",
+            desc="auto-prompt unlock modal opened on agent error",
+        )
+        d.fill("#au-pass", "ui-test-pass")
+        d.click("#modal-footer .btn-primary")
+        d.wait_for(
+            "document.getElementById('modal-backdrop')?.classList.contains('hidden')",
+            desc="unlock modal closed after re-unlocking",
+        )
+        self.assertTrue(self.env.ctx.rad.agent_status()["key_loaded"])
 
 
 if __name__ == "__main__":

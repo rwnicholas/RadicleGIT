@@ -53,6 +53,7 @@ RG.app = (function () {
 
     // Right toolbar buttons
     document.getElementById("btn-open-external").onclick = openExternalMenu;
+    document.getElementById("btn-auth-pill").onclick = () => RG.openAuthModal();
     document.getElementById("btn-node-pill").onclick = () => {
       RG.views.network.setSubtab("node");
       switchTab("network");
@@ -178,6 +179,32 @@ RG.app = (function () {
       syncLabel.textContent = "Radicle";
       syncTitle.textContent = "Sync Network";
       abEl.classList.add("hidden");
+    }
+
+    // Radicle ssh-agent key lock indicator (hidden when unlocked)
+    const auth = boot.rad_auth || {};
+    const authPill = document.getElementById("btn-auth-pill");
+    const authIcon = document.getElementById("auth-pill-icon");
+    const authText = document.getElementById("auth-pill-text");
+    if (authPill) {
+      if (auth.has_profile && auth.key_ready) {
+        authPill.classList.add("hidden");
+      } else {
+        authPill.classList.remove("hidden");
+        if (!auth.has_profile) {
+          authIcon.textContent = "🔑";
+          authText.textContent = "Init Radicle";
+          authPill.title = "No Radicle profile configured — click to initialize with rad auth";
+        } else if (auth.agent_available === false) {
+          authIcon.textContent = "⚠";
+          authText.textContent = "SSH Agent Offline";
+          authPill.title = auth.error || "ssh-agent is unavailable";
+        } else {
+          authIcon.textContent = "🔒";
+          authText.textContent = "Key Locked — Unlock";
+          authPill.title = `Radicle key${auth.alias ? ` (${auth.alias})` : ""} is not loaded in ssh-agent — click to unlock`;
+        }
+      }
     }
 
     // Node pill

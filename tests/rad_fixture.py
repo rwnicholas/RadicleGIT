@@ -21,9 +21,10 @@ def has_rad_cli() -> bool:
 class IsolatedRadicleEnv:
     """Creates a completely isolated RAD_HOME, ssh-agent, AppState, and Git+Radicle working copy."""
 
-    def __init__(self, init_rad_repo: bool = True, private: bool = False) -> None:
+    def __init__(self, init_rad_repo: bool = True, private: bool = False, passphrase: str = "") -> None:
         self.init_rad_repo = init_rad_repo
         self.private = private
+        self.passphrase = passphrase
         self._tmp = tempfile.TemporaryDirectory(prefix="radiclegit-test-")
         self.root = Path(self._tmp.name)
         self.rad_home = self.root / "rad_home"
@@ -72,7 +73,7 @@ class IsolatedRadicleEnv:
         self.state.add_repository(str(self.repo_dir))
 
     def _setup_rad_identity(self) -> None:
-        res = self.ctx.rad.auth(alias="testbot", passphrase="")
+        res = self.ctx.rad.auth(alias="testbot", passphrase=self.passphrase)
         assert res.ok, f"rad auth failed: {res.stdout}\n{res.stderr}"
         me = self.ctx.rad.get_self()
         self.did = me["did"]

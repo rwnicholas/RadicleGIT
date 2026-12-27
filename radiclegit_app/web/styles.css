@@ -217,6 +217,16 @@ code {
 }
 .icon-btn { padding: 0 8px; justify-content: center; font-size: 14px; }
 .pill-btn:hover, .icon-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.pill-btn.pill-warn {
+  background: var(--warning-soft);
+  border-color: var(--warning);
+  color: var(--warning);
+  font-weight: 600;
+}
+.pill-btn.pill-warn:hover {
+  background: rgba(210, 153, 34, 0.28);
+  border-color: var(--warning);
+}
 
 .status-dot {
   width: 8px;

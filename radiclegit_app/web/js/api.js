@@ -94,7 +94,80 @@ RG.handleCmdResult = function (res, successMsg) {
   }
   const err = (res && (res.stderr || res.error || res.stdout)) || "Command failed";
   RG.toast("Command failed", "err", err.slice(0, 420));
+  if (/not found in agent/i.test(err) && typeof RG.openAuthModal === "function") {
+    RG.openAuthModal({
+      reason: "Your Radicle signing key is not loaded in ssh-agent. Unlock it below, then retry your action.",
+    });
+  }
   return false;
+};
+
+RG.openAuthModal = function ({ reason = "", onSuccess = null } = {}) {
+  const auth = (RG.state.bootstrap && RG.state.bootstrap.rad_auth) || {};
+  const hasProfile = Boolean(auth.has_profile);
+  const aliasHint = auth.alias ? ` (${auth.alias})` : "";
+  const agentWarning = auth.agent_available === false
+    ? `<div class="muted" style="color:var(--warning);margin-bottom:10px">ssh-agent appears unavailable: ${RG.esc(auth.error || "check SSH_AUTH_SOCK")}.</div>`
+    : "";
+  const reasonBanner = reason
+    ? `<div style="padding:8px 10px;border-radius:6px;background:var(--warning-soft);border:1px solid var(--warning);margin-bottom:12px;font-size:12.5px">${RG.esc(reason)}</div>`
+    : "";
+
+  RG.openModal({
+    title: hasProfile ? `Unlock Radicle Key${aliasHint}` : "Initialize Radicle Profile (rad auth)",
+    bodyHtml: `
+      ${reasonBanner}
+      ${agentWarning}
+      <p class="muted">${
+        hasProfile
+          ? "Unlock your existing Radicle Ed25519 key into <code>ssh-agent</code> via <code>rad auth --stdin</code>. Passphrase is sent via stdin and never logged."
+          : "Initialize a new Radicle identity and load its signing key into <code>ssh-agent</code>. Passphrase is sent via stdin and never logged."
+      }</p>
+      ${
+        hasProfile
+          ? ""
+          : `<div class="form-group"><label class="form-label">Alias</label><input class="input" id="au-alias" placeholder="e.g. alice" /></div>`
+      }
+      <div class="form-group">
+        <label class="form-label">Passphrase</label>
+        <input class="input" type="password" id="au-pass" placeholder="Leave empty if key has no passphrase" />
+      </div>
+    `,
+    onMount: (m) => {
+      const targetInput = m.querySelector(hasProfile ? "#au-pass" : "#au-alias");
+      if (targetInput) targetInput.focus();
+      const passInput = m.querySelector("#au-pass");
+      if (passInput) {
+        passInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const submitBtn = document.querySelector("#modal-footer .btn-primary");
+            if (submitBtn) submitBtn.click();
+          }
+        });
+      }
+    },
+    buttons: [
+      { label: "Cancel" },
+      {
+        label: hasProfile ? "Unlock Key" : "Authenticate",
+        cls: "btn-primary",
+        onClick: async (m) => {
+          const aliasEl = m.querySelector("#au-alias");
+          const r = await RG.apiPost("/api/rad/auth", {
+            alias: aliasEl ? (aliasEl.value.trim() || null) : null,
+            passphrase: m.querySelector("#au-pass").value,
+          });
+          if (RG.handleCmdResult(r, hasProfile ? "Radicle key unlocked in ssh-agent" : "Authenticated with Radicle")) {
+            if (RG.app && RG.app.refreshAll) await RG.app.refreshAll();
+            if (onSuccess) await onSuccess();
+            return true;
+          }
+          return false;
+        },
+      },
+    ],
+  });
 };
 
 RG.copyText = async function (text, label = "Copied to clipboard") {
