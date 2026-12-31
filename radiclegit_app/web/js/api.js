@@ -80,11 +80,18 @@ RG.toast = function (msg, kind = "info", detail = "") {
   if (!stack) return;
   const el = document.createElement("div");
   el.className = `toast toast-${kind}`;
-  el.innerHTML = `<div style="flex:1"><div>${RG.esc(msg)}</div>${
+  el.innerHTML = `<div style="flex:1;min-width:0"><div>${RG.esc(msg)}</div>${
     detail ? `<div class="muted mono" style="margin-top:4px;font-size:11px;max-height:90px;overflow:auto">${RG.esc(detail)}</div>` : ""
-  }</div>`;
+  }</div><button class="toast-close" type="button" aria-label="Dismiss notification" title="Dismiss">✕</button>`;
   stack.appendChild(el);
-  setTimeout(() => el.remove(), kind === "err" ? 7000 : 3800);
+  const timer = setTimeout(() => el.remove(), kind === "err" ? 7000 : 3800);
+  const closeBtn = el.querySelector(".toast-close");
+  if (closeBtn) {
+    closeBtn.onclick = () => {
+      clearTimeout(timer);
+      el.remove();
+    };
+  }
 };
 
 RG.handleCmdResult = function (res, successMsg) {

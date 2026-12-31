@@ -1428,6 +1428,52 @@ class RadService:
                 pass
         return {"ok": res.ok, "data": data, "raw": res.stdout, "stderr": res.stderr}
 
+    def web_url(self, rid: str, sub_path: str = "") -> Dict[str, Any]:
+        """Build the canonical Radicle web explorer URL from rad config (publicExplorer + preferredSeeds)."""
+        clean_rid = (rid or "").strip()
+        if clean_rid and not clean_rid.startswith("rad:"):
+            clean_rid = f"rad:{clean_rid}"
+        if not re.match(r"^rad:[A-Za-z0-9]+$", clean_rid):
+            return {"ok": False, "error": f"Invalid Radicle repository ID: {rid}"}
+
+        cfg = self.config_show().get("data") or {}
+        template = str(cfg.get("publicExplorer") or "https://radicle.network/nodes/$host/$rid$path").strip()
+        seeds = cfg.get("preferredSeeds") or []
+        host = ""
+        fallback_host = ""
+        for seed in seeds:
+            if not isinstance(seed, str):
+                continue
+            addr = seed.split("@", 1)[1] if "@" in seed else seed
+            addr = addr.strip()
+            if not addr:
+                continue
+            if addr.startswith("["):
+                candidate = addr.split("]", 1)[0].lstrip("[")
+            else:
+                candidate = addr.rsplit(":", 1)[0]
+            if not candidate:
+                continue
+            if not fallback_host:
+                fallback_host = candidate
+            if not candidate.endswith(".onion"):
+                host = candidate
+                break
+        if not host:
+            host = fallback_host or "iris.radicle.network"
+
+        clean_sub = (sub_path or "").strip()
+        if clean_sub and not clean_sub.startswith("/"):
+            clean_sub = "/" + clean_sub
+        url = (
+            template.replace("$host", host)
+            .replace("$rid", clean_rid)
+            .replace("$path", clean_sub)
+        )
+        if not (url.startswith("https://") or url.startswith("http://")) or any(c.isspace() for c in url):
+            return {"ok": False, "error": f"Invalid explorer URL generated: {url}"}
+        return {"ok": True, "url": url, "rid": clean_rid, "host": host}
+
     def config_schema(self) -> Dict[str, Any]:
         res = self.runner.rad(["config", "schema"], record=False)
         data = None

@@ -482,6 +482,12 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
 
         if path == "/api/rad/auth-status":
             return ctx.rad.agent_status()
+
+        if path == "/api/rad/web-url":
+            resolved = ctx.rad._resolve_rid(rid, cwd=repo_path)
+            if not resolved:
+                return {"ok": False, "error": "No Radicle repository ID available"}
+            return ctx.rad.web_url(resolved, sub_path=q.get("sub_path", ""))
         if path == "/api/rad/version":
             return ctx.rad.get_version()
         if path == "/api/rad/path":
@@ -682,6 +688,14 @@ class RadicleGITHandler(BaseHTTPRequestHandler):
         if path == "/api/external/open":
             target = body.get("path") or repo_path or ""
             kind = str(body.get("kind", "files")).strip().lower()
+            if kind == "radicle-web":
+                resolved = ctx.rad._resolve_rid(rid, cwd=target or repo_path)
+                if not resolved:
+                    return {"ok": False, "error": "Active repository is not initialized on Radicle"}
+                web = ctx.rad.web_url(resolved, sub_path=str(body.get("sub_path") or ""))
+                if not web.get("ok"):
+                    return web
+                return ctx.git.open_url(web["url"])
             prefs = ctx.state.get()
             configured_cmd = ""
             if kind == "editor":

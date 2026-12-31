@@ -180,7 +180,7 @@ RG.views.network = (function () {
       <div class="card">
         <div class="card-header"><h3 class="card-title">Repository Seeding Policies (<code>rad seed</code> / <code>rad unseed</code> / <code>rad block</code>)</h3></div>
         <div class="form-row" style="margin-bottom:10px">
-          <div class="form-group" style="flex:2"><label class="form-label">Repository ID (RID)</label><input class="input mono" id="pol-rid" placeholder="rad:z3gqcJUoA1n9HaHKufZs5FCSGgv5" /></div>
+          <div class="form-group" style="flex:2"><label class="form-label">Repository ID (RID)</label><input class="input mono" id="pol-rid" value="${RG.esc(RG.currentRid() || "")}" placeholder="rad:z3gqcJUoA1n9HaHKufZs5FCSGgv5" /></div>
           <div class="form-group"><label class="form-label">Scope</label><select class="select" id="pol-scope"><option value="all">all</option><option value="followed">followed</option></select></div>
           <div class="form-group"><label class="form-label">From Seed NID (optional)</label><input class="input mono" id="pol-from" placeholder="z6Mk…" /></div>
           <div class="form-group"><label class="form-label">Timeout</label><input class="input" id="pol-to" placeholder="9s" /></div>
@@ -197,9 +197,10 @@ RG.views.network = (function () {
             ${seeding.map((s) => `<tr>
               <td class="mono">${RG.esc(s.rid)}</td>
               <td><span class="badge ${s.policy === "allow" ? "badge-open" : "badge-danger"}">${RG.esc(s.policy)}</span></td>
-              <td><span class="badge badge-muted">${RG.esc(s.scope)}</span></td>
+              <td><span class="badge ${s.scope === "all" ? "badge-rad" : "badge-muted"}">${RG.esc(s.scope)}</span></td>
               <td style="white-space:nowrap">
                 <button class="btn btn-xs" data-ps="clone" data-id="${RG.esc(s.rid)}">Clone</button>
+                <button class="btn btn-xs" data-ps="${s.scope === "all" ? "scope-followed" : "scope-all"}" data-id="${RG.esc(s.rid)}" title="Switch seeding scope to ${s.scope === "all" ? "followed (delegates & followed peers only)" : "all (all peers & fetch)"}">Switch Scope</button>
                 <button class="btn btn-xs" data-ps="${s.policy === "block" ? "unblock" : "block"}" data-id="${RG.esc(s.rid)}">${s.policy === "block" ? "Unblock" : "Block"}</button>
                 <button class="btn btn-xs btn-danger" data-ps="unseed" data-id="${RG.esc(s.rid)}">Unseed</button>
               </td>
@@ -278,6 +279,17 @@ RG.views.network = (function () {
         const act = b.dataset.ps;
         const id = b.dataset.id;
         if (act === "clone") return RG.app.modalRadClone(id);
+        if (act === "scope-all" || act === "scope-followed") {
+          const nextScope = act === "scope-all" ? "all" : "followed";
+          const nodeRunning = Boolean(RG.state.bootstrap && RG.state.bootstrap.node_status && RG.state.bootstrap.node_status.running);
+          const r = await RG.apiPost("/api/rad/seed", {
+            rids: [id],
+            scope: nextScope,
+            no_fetch: nextScope === "followed" || !nodeRunning,
+          });
+          if (RG.handleCmdResult(r, `Updated ${id} scope to '${nextScope}'`)) renderPolicies(body);
+          return;
+        }
         const ep = act === "unseed" ? "/api/rad/unseed" : act === "block" ? "/api/rad/block" : "/api/rad/unblock";
         const r = await RG.apiPost(ep, act === "unseed" ? { rids: [id] } : { target: id });
         if (RG.handleCmdResult(r, `${act} succeeded`)) renderPolicies(body);

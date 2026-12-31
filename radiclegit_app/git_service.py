@@ -651,7 +651,7 @@ class GitService:
                 if p[1].startswith("refs/heads/"):
                     local_branches.append(item)
                 else:
-                    if not p[2].endswith("/HEAD"):
+                    if not p[1].endswith("/HEAD") and not p[2].endswith("/HEAD"):
                         remote_branches.append(item)
         return {"local": local_branches, "remote": remote_branches, "ok": res.ok}
 
@@ -980,3 +980,21 @@ class GitService:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
         return {"ok": False, "error": f"Unknown external launcher: {kind}"}
+
+    def open_url(self, url: str) -> Dict[str, Any]:
+        clean = (url or "").strip()
+        if not (clean.startswith("https://") or clean.startswith("http://")):
+            return {"ok": False, "error": "Only http:// and https:// URLs can be opened"}
+        if any(c.isspace() or ord(c) < 32 for c in clean):
+            return {"ok": False, "error": "URL contains invalid whitespace or control characters"}
+        try:
+            xdg = shutil.which("xdg-open")
+            if xdg:
+                subprocess.Popen([xdg, clean])
+                return {"ok": True, "url": clean, "launched": "xdg-open"}
+            import webbrowser
+
+            webbrowser.open(clean)
+            return {"ok": True, "url": clean, "launched": "webbrowser"}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}

@@ -491,35 +491,55 @@ RG.app = (function () {
 
   function openExternalMenu() {
     const repoPath = RG.repoPath();
-    if (!repoPath) return RG.toast("Select a local working copy first", "err");
-    const prefs = (RG.state.bootstrap && RG.state.bootstrap.state) || {};
+    const rid = RG.currentRid();
+    if (!repoPath && !rid) return RG.toast("Select a repository first", "err");
+    const repoTitle = (RG.state.activeRepo && RG.state.activeRepo.name) || RG.shortId(rid, 18);
     RG.openModal({
-      title: `Open ${RG.state.activeRepo.name}`,
-      width: "420px",
+      title: `Open ${repoTitle}`,
+      width: "440px",
       bodyHtml: `
-        <p class="mono muted" style="word-break:break-all">${RG.esc(repoPath)}</p>
+        ${repoPath ? `<p class="mono muted" style="word-break:break-all">${RG.esc(repoPath)}</p>` : ""}
+        ${rid ? `<p class="mono muted" id="ext-rad-url" style="word-break:break-all;font-size:11.5px;margin-top:4px">${RG.esc(rid)}</p>` : ""}
         <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
-          <button class="btn btn-primary" id="ext-ed">Open in External Editor</button>
-          <button class="btn" id="ext-term">Open in Terminal</button>
-          <button class="btn" id="ext-files">Open in File Manager</button>
-          <button class="btn" id="ext-copy">Copy Local Path</button>
+          ${repoPath ? `<button class="btn btn-primary" id="ext-ed">Open in External Editor</button>` : ""}
+          ${repoPath ? `<button class="btn" id="ext-term">Open in Terminal</button>` : ""}
+          ${repoPath ? `<button class="btn" id="ext-files">Open in File Manager</button>` : ""}
+          ${rid ? `<button class="btn ${repoPath ? "" : "btn-primary"}" id="ext-rad-web">Open Webpage on Radicle (Browser)</button>` : ""}
+          ${repoPath ? `<button class="btn" id="ext-copy">Copy Local Path</button>` : ""}
         </div>
       `,
       buttons: [{ label: "Close" }],
       onMount: (m) => {
-        m.querySelector("#ext-ed").onclick = async () => {
-          const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "editor" });
-          if (!r.ok) RG.toast(r.error, "err"); else RG.closeModal();
-        };
-        m.querySelector("#ext-term").onclick = async () => {
-          const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "terminal" });
-          if (!r.ok) RG.toast(r.error, "err"); else RG.closeModal();
-        };
-        m.querySelector("#ext-files").onclick = async () => {
-          const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "files" });
-          if (!r.ok) RG.toast(r.error, "err"); else RG.closeModal();
-        };
-        m.querySelector("#ext-copy").onclick = () => { RG.copyText(repoPath, "Copied path"); RG.closeModal(); };
+        if (repoPath) {
+          m.querySelector("#ext-ed").onclick = async () => {
+            const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "editor" });
+            if (!r.ok) RG.toast(r.error, "err"); else RG.closeModal();
+          };
+          m.querySelector("#ext-term").onclick = async () => {
+            const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "terminal" });
+            if (!r.ok) RG.toast(r.error, "err"); else RG.closeModal();
+          };
+          m.querySelector("#ext-files").onclick = async () => {
+            const r = await RG.apiPost("/api/external/open", { path: repoPath, kind: "files" });
+            if (!r.ok) RG.toast(r.error, "err"); else RG.closeModal();
+          };
+          m.querySelector("#ext-copy").onclick = () => { RG.copyText(repoPath, "Copied path"); RG.closeModal(); };
+        }
+        if (rid) {
+          RG.apiGet("/api/rad/web-url", { rid, path: repoPath || "" }).then((u) => {
+            const el = m.querySelector("#ext-rad-url");
+            if (el && u && u.ok && u.url) el.textContent = u.url;
+          });
+          m.querySelector("#ext-rad-web").onclick = async () => {
+            const r = await RG.apiPost("/api/external/open", { path: repoPath, rid, kind: "radicle-web" });
+            if (!r.ok) {
+              RG.toast(r.error || "Failed to open Radicle webpage", "err");
+            } else {
+              RG.toast("Opened Radicle webpage in default browser", "ok", r.url || "");
+              RG.closeModal();
+            }
+          };
+        }
       },
     });
   }

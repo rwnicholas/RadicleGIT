@@ -71,6 +71,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.7" date="2026-12-31">
+      <description>
+        <p>Added Rebase onto directly on Remote and Radicle Peer Branches (and filtered duplicate remote HEAD entries), added a close button to toast notifications, added Open Webpage on Radicle (Browser) to the Open dialog using your Radicle explorer config, and added an in-place Switch Scope action (all/followed) to Repository Seeding Policies.</p>
+      </description>
+    </release>
     <release version="1.0.6" date="2026-12-27">
       <description>
         <p>Fixed an async modal-close race condition so stale modal action completions cannot dismiss newly opened dialogs (such as the automatic ssh-agent unlock prompt).</p>

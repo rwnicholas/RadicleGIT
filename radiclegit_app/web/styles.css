@@ -947,6 +947,28 @@ input[type="checkbox"] {
 .toast-ok { border-left: 4px solid var(--success); }
 .toast-err { border-left: 4px solid var(--danger); }
 .toast-info { border-left: 4px solid var(--accent); }
+.toast-close {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  margin: -2px -4px 0 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.toast-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
 
 .empty-state {
   flex: 1;

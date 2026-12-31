@@ -324,6 +324,14 @@ class TestApiServerEndToEnd(unittest.TestCase):
         self.assertTrue(st_reloaded["key_loaded"])
         self.assertTrue(st_reloaded["key_ready"])
 
+        # Verify /api/rad/web-url generates canonical Radicle explorer URL and rejects bad RIDs
+        _, web_u = self._get(f"/api/rad/web-url?rid={self.env.rid}")
+        self.assertTrue(web_u["ok"], web_u)
+        self.assertTrue(web_u["url"].startswith("https://"))
+        self.assertIn(self.env.rid, web_u["url"])
+        _, bad_u = self._get("/api/rad/web-url?rid=javascript:alert(1)")
+        self.assertFalse(bad_u["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

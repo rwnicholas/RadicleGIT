@@ -303,6 +303,19 @@ class TestWebKitUIIntegration(unittest.TestCase):
         d.click("#btn-theme-toggle")
         self.assertEqual(d.eval_js("document.documentElement.getAttribute('data-theme')"), "light")
         d.click("#btn-theme-toggle")
+
+        # Verify toast notification popup has a working close button
+        d.exec_js("RG.toast('Dismissible notice', 'info', 'extra detail'); return true;")
+        d.wait_for("Boolean(document.querySelector('#toast-stack .toast .toast-close'))", desc="toast close button rendered")
+        d.click("#toast-stack .toast .toast-close")
+        d.wait_for("document.querySelectorAll('#toast-stack .toast').length === 0", desc="toast dismissed via close button")
+
+        # Verify Open dialog includes "Open Webpage on Radicle (Browser)" with resolved explorer URL
+        if has_rad_cli():
+            d.click("#btn-open-external")
+            d.wait_for("Boolean(document.getElementById('ext-rad-web'))", desc="Open Webpage on Radicle button rendered")
+            d.wait_for("document.getElementById('ext-rad-url')?.textContent.startsWith('https://')", desc="Radicle explorer URL resolved")
+            d.click("#modal-close")
         self.assertEqual(d.eval_js("document.documentElement.getAttribute('data-theme')"), "dark")
 
     def test_02_changes_diff_hunk_stage_commit_undo_and_discard_selected(self) -> None:
@@ -388,6 +401,13 @@ class TestWebKitUIIntegration(unittest.TestCase):
         d.wait_for("document.querySelector('#br-content')?.textContent.includes('Git Remotes')", desc="remotes tab rendered")
         if has_rad_cli():
             self.assertIn("Radicle", d.text("#br-content"))
+
+            # Verify Remote & Radicle Peer Branches has Rebase onto action and works on rad/main
+            d.click(".subtab[data-st='branches']")
+            d.wait_for("Boolean(document.querySelector('#br-content [data-ba=\"rebase\"][data-n=\"rad/main\"]'))", desc="remote rad/main rebase button rendered")
+            d.click('#br-content [data-ba="rebase"][data-n="rad/main"]')
+            d.wait_for("document.getElementById('toast-stack')?.textContent.includes('Rebased onto rad/main')", desc="rebased onto rad/main toast")
+            d.wait_for("Boolean(document.querySelector('#br-content [data-ba=\"rebase\"][data-n=\"rad/main\"]'))", desc="branches refreshed after rebase")
 
         # Switch back to main via Topbar Branch Popover!
         d.click("#btn-branch-picker")
@@ -564,11 +584,21 @@ class TestWebKitUIIntegration(unittest.TestCase):
         d.click("[data-wstop]")
         d.wait_for("document.querySelector('#id-body')?.textContent.includes('stopped')", desc="watch stopped")
 
-        # 2. Network tab: Policies (follow & unfollow peer via UI), Routing, Logs/Stats, DB, Inbox
+        # 2. Network tab: Policies (seed + Switch Scope in-place + follow & unfollow peer via UI), Routing, Logs/Stats, DB, Inbox
         d.click(".nav-item[data-tab='network']")
         d.wait_for("Boolean(document.querySelector('[data-nt=\"policies\"]'))", desc="network loaded")
         d.click("[data-nt='policies']")
         d.wait_for("Boolean(document.getElementById('pol-nid'))", desc="policies loaded")
+
+        # Seed active repo (prefilled in #pol-rid) with --no-fetch and toggle Switch Scope (all <-> followed)
+        d.exec_js("document.getElementById('pol-nofetch').checked = true; return true;")
+        d.click("#btn-seed-go")
+        d.wait_for(f"Boolean(document.querySelector('[data-ps=\"scope-followed\"][data-id=\"{self.env.rid}\"]'))", desc="seeded repo with scope=all")
+        d.click(f"[data-ps='scope-followed'][data-id='{self.env.rid}']")
+        d.wait_for(f"Boolean(document.querySelector('[data-ps=\"scope-all\"][data-id=\"{self.env.rid}\"]'))", desc="switched scope to followed")
+        d.click(f"[data-ps='scope-all'][data-id='{self.env.rid}']")
+        d.wait_for(f"Boolean(document.querySelector('[data-ps=\"scope-followed\"][data-id=\"{self.env.rid}\"]'))", desc="switched scope back to all")
+
         peer_nid = "z6MkrLMMsiPWUcNPHcRajuMi9mDfYckSoJyPwwnknocNYPm7"
         d.fill("#pol-nid", peer_nid)
         d.fill("#pol-alias", "ui-peer")

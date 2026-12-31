@@ -658,6 +658,7 @@ RG.views.git = (function () {
                 <td style="white-space:nowrap">
                   <button class="btn btn-xs" data-ba="checkout-remote" data-n="${RG.esc(b.name)}">Checkout</button>
                   <button class="btn btn-xs" data-ba="merge" data-n="${RG.esc(b.name)}">Merge</button>
+                  <button class="btn btn-xs" data-ba="rebase" data-n="${RG.esc(b.name)}">Rebase onto</button>
                 </td>
               </tr>`).join("") || `<tr><td colspan="4" class="muted">No remote tracking branches.</td></tr>`}
             </tbody>
@@ -675,10 +676,12 @@ RG.views.git = (function () {
             if (RG.handleCmdResult(r, `Switched to ${name}`)) RG.app.refreshAll();
           } else if (act === "merge") {
             const r = await RG.apiPost("/api/git/merge", { path: repoPath, ref: name });
-            if (RG.handleCmdResult(r, `Merged ${name}`)) RG.app.refreshAll();
+            RG.handleCmdResult(r, `Merged ${name}`);
+            RG.app.refreshAll();
           } else if (act === "rebase") {
             const r = await RG.apiPost("/api/git/rebase", { path: repoPath, onto: name });
-            if (RG.handleCmdResult(r, `Rebased onto ${name}`)) RG.app.refreshAll();
+            RG.handleCmdResult(r, `Rebased onto ${name}`);
+            RG.app.refreshAll();
           } else if (act === "delete") {
             const r = await RG.apiPost("/api/git/branch/delete", { path: repoPath, name, force: false });
             if (r.ok) {
